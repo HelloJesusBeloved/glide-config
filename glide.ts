@@ -1761,7 +1761,38 @@ glide.keymaps.set("normal", "tb", async ({ tab_id }) => {
     description: "Move current tab to bottom",
 });
 
-//H. th — Put keyboard focus on the selected tab in Firefox's tab strip.
+//H. tt - Move current tab to top of tab list
+//Source: ChatGPT
+//
+// index 0 silently does nothing when any tab is pinned: Firefox will not
+// place an unpinned tab before a pinned one, and it does not throw. The
+// top of the unpinned list is the first index after the pinned tabs.
+// Landing on that index also joins a tab group that starts there. Firefox
+// has no way to disable that, so the tab is ungrouped afterwards. A tab at
+// the group's leading edge stays put and ends up just above the group.
+
+safeDel("normal", "tt");
+
+glide.keymaps.set("normal", "tt", async ({ tab_id }) => {
+    const tab = await browser.tabs.get(tab_id);
+    const pinned = await browser.tabs.query({ currentWindow: true, pinned: true });
+    const index = tab.pinned ? 0 : pinned.length;
+    await browser.tabs.move(tab_id, { index });
+    if (tab.pinned) return;
+
+    const tabsApi = browser.tabs as typeof browser.tabs & {
+        ungroup?: (tabIds: number | number[]) => Promise<void>;
+    };
+    if (!tabsApi.ungroup) return;
+    const landed = await browser.tabs.get(tab_id) as browser.tabs.Tab & { groupId?: number };
+    if (landed.groupId != null && landed.groupId !== -1) {
+        await tabsApi.ungroup(tab_id);
+    }
+}, {
+    description: "Move current tab to top",
+});
+
+//I. th — Put keyboard focus on the selected tab in Firefox's tab strip.
 // The config document is a mirror, so focus the real browser UI through a
 // hint action. Hint a visible toolbar button rather than the tab itself:
 // the selected tab may have scrolled outside the visible sidebar.
@@ -1785,13 +1816,13 @@ glide.keymaps.set("normal", "th", () => {
     description: "Focus current tab in the tab sidebar",
 });
 
-//I. tr - Reopen the last closed tab
+//J. tr - Reopen the last closed tab
 //Source: ChatGPT
 glide.keymaps.set("normal", "tr", "tab_reopen", {
     description: "Reopen last closed tab",
 });
 
-//J. tf - Hint Tabs, Tab Groups, and the New Tab button with <leader>F
+//K. tf - Hint Tabs, Tab Groups, and the New Tab button with <leader>F
 //Source: ChatGPT and Me
 glide.keymaps.set("normal", "tf", () => {
     glide.hints.show({
@@ -1802,7 +1833,7 @@ glide.keymaps.set("normal", "tf", () => {
     description: "Hint tabs, tab groups, and new tab button",
 });
 
-//K. <leader>N - Pick a Firefox container and open a new tab in it.
+//L. <leader>N - Pick a Firefox container and open a new tab in it.
 // Query on every invocation so renamed, added, and removed containers appear.
 safeDel("normal", "<leader>N");
 glide.keymaps.set("normal", "<leader>N", async ({ tab_id }) => {
@@ -1839,7 +1870,7 @@ glide.keymaps.set("normal", "<leader>N", async ({ tab_id }) => {
 });
 
 
-//L. Tab shortcuts. One mapping on "3", not a key per letter.
+//M. Tab shortcuts. One mapping on "3", not a key per letter.
 // Registering 3a/33a made Which-Key list every key, and safeDel("33")
 // (which deletes every mapping that starts with its argument) wiped the
 // bind sequences, so 33j fell through as a count plus j.
