@@ -995,14 +995,64 @@ glide.keymaps.set("normal", "tw", async ({ tab_id }) => {
     description: "Toggle screen wake lock for current tab",
 });
 
-//B. tm - Move current tab to a new window
+//B. tmn / tmm - Move the current tab to a new window, or a Firefox mini window
 // Source: ChatGPT
-glide.keymaps.set("normal", "tm", async ({ tab_id }) => {
+//
+// safeDel("tm") first. It deletes tm and every mapping that starts with tm,
+// so it has to run before tmn and tmm are registered.
+
+safeDel("normal", "tm");
+
+glide.keymaps.set("normal", "tmn", async ({ tab_id }) => {
     await browser.windows.create({
         tabId: tab_id,
     });
 }, {
-    description: "Move tab to new window",
+    description: "Move tab to a new window",
+});
+
+// Firefox's mini window is not a WebExtensions window type. Pop the real
+// tab through MiniWindowManager, the same chrome path as Move to Mini Window.
+// The config document is a mirror, so reach the tab from browser UI.
+glide.keymaps.set("normal", "tmm", () => {
+    glide.hints.show({
+        location: "browser-ui",
+        selector: "#PanelUI-menu-button",
+        auto_activate: true,
+        async action({ content }) {
+            const popped = await content.execute((anchor) => {
+                const tab = anchor.ownerDocument.querySelector<HTMLElement>(
+                    '.tabbrowser-tab[selected]:not([selected="false"])',
+                );
+                if (!tab) throw new Error("No selected Firefox tab found.");
+                const view = (tab.ownerGlobal ?? tab.ownerDocument.defaultView) as (Window & {
+                    ChromeUtils?: {
+                        importESModule(url: string): {
+                            MiniWindowManager?: {
+                                popTab(tab: Element, entryPoint: string): Promise<unknown>;
+                            };
+                        };
+                    };
+                }) | null;
+                const ChromeUtils = view?.ChromeUtils;
+                if (!ChromeUtils?.importESModule) {
+                    throw new Error("Mini window is not available in this Glide build.");
+                }
+                const { MiniWindowManager } = ChromeUtils.importESModule(
+                    "moz-src:///browser/components/miniwindow/MiniWindowManager.sys.mjs",
+                );
+                if (!MiniWindowManager?.popTab) {
+                    throw new Error("Mini window is not available in this Glide build.");
+                }
+                return MiniWindowManager.popTab(tab, "glide").then(result => result != null);
+            });
+            if (!popped) {
+                throw new Error("Could not open a mini window. Check browser.mini-window.enabled.");
+            }
+        },
+    });
+}, {
+    description: "Move tab to a Firefox mini window",
 });
 
 //C. Tab Unloading: tuu (MRU current), tua (all other tabs), tuf (hint to unload)
