@@ -1870,14 +1870,14 @@ glide.keymaps.set("normal", "<leader>N", async ({ tab_id }) => {
 });
 
 
-//M. Tab shortcuts. One mapping on "3", not a key per letter.
+//M. Insta-tab. One mapping on "3", not a key per letter.
 // Registering 3a/33a made Which-Key list every key, and safeDel("33")
 // (which deletes every mapping that starts with its argument) wiped the
 // bind sequences, so 33j fell through as a count plus j.
 // "3" then a key jumps. "3" then "3" then a key binds. The extra keys are
 // read with keys.next_str(), which swallows them so they do not run as
 // normal-mode commands. Escape cancels. Bindings are key to site root in
-// <profile>/glide-tab-shortcuts.json (the same URL gU navigates to:
+// <profile>/glide-insta-tab.json (the same URL gU navigates to:
 // scheme, host, and port, path reset to "/"). Jump picks the most recently
 // used open tab on that root, or opens the root if none are open.
 // The key "3" can be bound with 333, but 33 is the bind prefix, so there
@@ -1886,7 +1886,7 @@ glide.keymaps.set("normal", "<leader>N", async ({ tab_id }) => {
 
 const tabShortcutFile = glide.path.join(
     glide.path.profile_dir,
-    "glide-tab-shortcuts.json",
+    "glide-insta-tab.json",
 );
 let tabShortcutCache: Promise<Record<string, string>> | null = null;
 let tabShortcutWrites: Promise<void> = Promise.resolve();
@@ -1900,13 +1900,13 @@ async function tabShortcutRead(): Promise<Record<string, string>> {
             try {
                 data = JSON.parse(raw);
             } catch {
-                throw new Error("Tab shortcut file is malformed; nothing was overwritten.");
+                throw new Error("Insta-tab file is malformed; nothing was overwritten.");
             }
             if (!data || typeof data !== "object" ||
                 (data as { version?: unknown }).version !== 1 ||
                 typeof (data as { bindings?: unknown }).bindings !== "object" ||
                 (data as { bindings: unknown }).bindings === null) {
-                throw new Error("Tab shortcut file has an unknown format; nothing was overwritten.");
+                throw new Error("Insta-tab file has an unknown format; nothing was overwritten.");
             }
             const bindings = (data as { bindings: Record<string, unknown> }).bindings;
             const clean: Record<string, string> = {};
@@ -1961,10 +1961,51 @@ function tabShortcutRoot(url: string): string | null {
     }
 }
 
+function tabShortcutName(root: string): string {
+    try {
+        return new URL(root).hostname.replace(/^www\./, "");
+    } catch {
+        return root;
+    }
+}
+
+// Enter runs the option and closes the prompt. Escape closes it without
+// running the option, which leaves the old binding alone.
+async function tabShortcutConfirmRemap(key: string, fromName: string, toName: string): Promise<boolean> {
+    let accepted = false;
+    try {
+        await glide.commandline.show({
+            title: `${key} is already mapped to "${fromName}". Remap it to "${toName}"?`,
+            options: [{
+                label: "Enter remaps. Escape cancels.",
+                matches: () => true,
+                execute() {
+                    accepted = true;
+                },
+            }],
+        });
+    } catch {
+        return false;
+    }
+    return accepted;
+}
+
 async function tabShortcutBind(tab_id: number, key: string): Promise<void> {
     const tab = await browser.tabs.get(tab_id);
     const root = tab.url ? tabShortcutRoot(tab.url) : null;
     if (!root) throw new Error("This tab has no bindable URL.");
+    const existing = (await tabShortcutList())[key];
+    if (existing) {
+        const existingRoot = tabShortcutRoot(existing) ?? existing;
+        if (existingRoot !== root) {
+            const ok = await tabShortcutConfirmRemap(
+                key,
+                tabShortcutName(existingRoot),
+                tabShortcutName(root),
+            );
+            if (!ok) return;
+        }
+    }
     await tabShortcutChange(bindings => {
         bindings[key] = root;
         return bindings;
@@ -1973,7 +2014,10 @@ async function tabShortcutBind(tab_id: number, key: string): Promise<void> {
 
 async function tabShortcutJump(key: string): Promise<void> {
     const stored = (await tabShortcutList())[key];
-    if (!stored) throw new Error(`No tab bound to ${key}.`);
+    if (!stored) {
+        console.log(`No tab bound to ${key}.`);
+        return;
+    }
     const root = tabShortcutRoot(stored) ?? stored;
 
     const tabs = await browser.tabs.query({});
@@ -2005,7 +2049,7 @@ glide.keymaps.set("normal", "3", async ({ tab_id }) => {
         return;
     }
     await tabShortcutJump(first);
-}, { description: "Tab shortcut: 3+key jumps, 33+key binds the current tab" });
+}, { description: "Insta-tab: 3+key jumps, 33+key binds the current tab" });
 
 
 //6. Search in a text field containing someone's first and last name for there full name, just their first and just their last
