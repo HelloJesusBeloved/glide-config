@@ -1178,14 +1178,14 @@ const sendTab = (() => {
         "iPhone 17 Pro",
         "Miniature Superman",
         "Metro Man",
-        "deck’s Firefox on david",
+        "deck's Firefox on david",
         "Glide Kasm Ubuntu Jammy VPN",
     ];
     const aliases: Record<string, string> = {
         "iPhone 17 Pro": "i",
         "Miniature Superman": "ms",
         "Metro Man": "mm",
-        "deck’s Firefox on david": "d",
+        "deck's Firefox on david": "d",
         "Glide Kasm Ubuntu Jammy VPN": "k",
     };
     const dryRun = false; // true focuses the Send button without clicking it.
@@ -4452,7 +4452,7 @@ for (const [key, index] of [
     }, { description: `Paste saved text snippet ${index + 1} from newest` });
 }
 
-// Remove the old `mo` / `mc` menu mappings and md1–md9 bulk-delete mappings.
+// Remove the old `mo` / `mc` menu mappings and md1-md9 bulk-delete mappings.
 // safeDel removes a prefix and its descendants, so do this before registering
 // the new `mo*` family below.
 safeDel("normal", `${textSnippetPrefix}o`);
