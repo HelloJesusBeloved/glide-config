@@ -1765,8 +1765,9 @@ const clearCurrentSiteData = (() => {
             });
             cleared = true;
 
-            // Confirmation was clicked. Reload as soon as Firefox dismisses
-            // the panel, without an additional fixed delay.
+            // Confirmation was clicked. Hard-reload as soon as Firefox dismisses
+            // the panel, without an additional fixed delay. bypassCache is the
+            // same reload <C-F5> and <leader>R use.
             for (let i = 0; i < 125 && panelOpen(); i++) await pause(16);
             if (panelOpen()) {
                 console.warn("[tcc] Clear was activated, but the panel stayed open. Reload manually if needed.");
@@ -1774,7 +1775,7 @@ const clearCurrentSiteData = (() => {
             }
             const current = await glide.tabs.active();
             if (current.id === origin.id && current.url === origin.url) {
-                await browser.tabs.reload(origin.id);
+                await browser.tabs.reload(origin.id, { bypassCache: true });
             }
             console.log("[tcc] Firefox's native Clear action activated.");
         } catch (error) {
