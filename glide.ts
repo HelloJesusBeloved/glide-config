@@ -3536,8 +3536,7 @@ glide.autocmds.create(
 
 
 //C. TELS
-// Shift+1 (!) then a key changes the ticket search in the URL.
-// m is me, j is my boss, i is IT Request.
+// Shift+1 (!) then a key. m is me, j is my boss, i is IT Request, a is Assets.
 // Real names are glide.g.my_name and glide.g.my_boss_name in local.ts,
 // which is not in the repo. See example.local.ts.
 declare global {
@@ -3566,6 +3565,7 @@ glide.autocmds.create("UrlEnter", {
         m: () => telsWorkOrders(telsPerson("my_name")),
         j: () => telsWorkOrders(telsPerson("my_boss_name")),
         i: () => "https://www.tels.net/TELS/Work/WorkOrders/?c=IT Request&ci=18&pk=0&s=1&s=2&sbd=Priority.ASC&sbd=DueDate.ASC",
+        a: () => "https://www.tels.net/TELS/Assets/",
     };
 
     safeDel("normal", "<S-!>");
@@ -3575,7 +3575,7 @@ glide.autocmds.create("UrlEnter", {
         if (!url) return;
         await browser.tabs.update(tab_id, { url: url() });
     }, {
-        description: "TELS ticket search: m me, j boss, i IT Request",
+        description: "TELS: m me, j boss, i IT Request, a Assets",
     });
 
     return () => {

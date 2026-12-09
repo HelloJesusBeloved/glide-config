@@ -605,8 +605,8 @@ so Which-Key shows every tag description on Outlook and nothing anywhere else ([
 `Escape` passes straight through so the task-entry UI closes without leaving Insert. Any other
 `Escape` behaves normally ([L3224](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L3224), [L3245](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L3245)).
 
-**TELS** (`www.tels.net`) — `!` then a key changes the ticket search in the URL. `m` is you, `j` is
-your boss, and `i` is IT Request. The names come from `local.ts` ([L3563](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L3563)).
+**TELS** (`www.tels.net`) — `!` then a key. `m` is you, `j` is your boss, `i` is IT Request,
+and `a` opens Assets. The names come from `local.ts` ([L3563](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L3563)).
 
 **Ignore sites** — `10.0.1.108`, `100.124.253.95`, `vim-editor-online.vercel.app`, and the Tailscale
 SSH re-auth page pass every keystroke through untouched ([L2147](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2147)).
