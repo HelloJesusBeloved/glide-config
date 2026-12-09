@@ -18,7 +18,8 @@
 
 glide.o.hint_size = "14px";
 
-//Imports (simply so I can add configuration I don't want in the repo, does nothing unless you have "local.ts" in the same folder as your glide.ts)
+// Variables only. Copy example.local.ts to local.ts and fill in the names.
+// Does nothing unless local.ts sits next to glide.ts. local.ts is not committed.
 glide.include("local.ts").catch(() => {});
 
 // Preferences (about:config)
@@ -3532,6 +3533,56 @@ glide.autocmds.create(
         );
     },
 );
+
+
+//C. TELS
+// Shift+1 (!) then a key changes the ticket search in the URL.
+// m is me, j is my boss, i is IT Request.
+// Real names are glide.g.my_name and glide.g.my_boss_name in local.ts,
+// which is not in the repo. See example.local.ts.
+declare global {
+    interface GlideGlobals {
+        my_name?: string;
+        my_boss_name?: string;
+    }
+}
+
+function telsPerson(slot: "my_name" | "my_boss_name"): string {
+    const name = glide.g[slot]?.trim();
+    if (!name) throw new Error(`Set glide.g.${slot} in local.ts.`);
+    return encodeURIComponent(name);
+}
+
+function telsWorkOrders(query: string): string {
+    return "https://www.tels.net/TELS/Work/WorkOrders/?pk=0&q="
+        + query
+        + "&s=1&s=2&sbd=Priority.ASC&sbd=DueDate.ASC";
+}
+
+glide.autocmds.create("UrlEnter", {
+    hostname: "www.tels.net",
+}, async () => {
+    const mySitePages: Record<string, () => string> = {
+        m: () => telsWorkOrders(telsPerson("my_name")),
+        j: () => telsWorkOrders(telsPerson("my_boss_name")),
+        i: () => "https://www.tels.net/TELS/Work/WorkOrders/?c=IT Request&ci=18&pk=0&s=1&s=2&sbd=Priority.ASC&sbd=DueDate.ASC",
+    };
+
+    safeDel("normal", "<S-!>");
+    glide.keymaps.set("normal", "<S-!>", async ({ tab_id }) => {
+        const key = (await glide.keys.next()).glide_key.toLowerCase();
+        const url = mySitePages[key];
+        if (!url) return;
+        await browser.tabs.update(tab_id, { url: url() });
+    }, {
+        description: "TELS ticket search: m me, j boss, i IT Request",
+    });
+
+    return () => {
+        safeDel("normal", "<S-!>");
+    };
+});
+
 
 
 //Applications

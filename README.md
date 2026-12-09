@@ -401,10 +401,9 @@ Then reload from inside Glide with `:config_reload` or `<leader>c` (this config'
 
 </details>
 
-> **Optional:** create a `local.ts` next to `glide.ts` for machine-specific settings. This config
-> imports it with `glide.include("local.ts")` and swallows a missing-file error, so it is completely
-> safe to leave out. `local.ts` is `.gitignore`d, which makes it the right place for API keys, work
-> hostnames, or anything you don't want to publish.
+> **Optional:** copy `example.local.ts` to `local.ts` next to `glide.ts` and fill in the names.
+> `local.ts` is only for variables, not features. This config imports it with `glide.include("local.ts")`
+> and swallows a missing-file error, so it is completely safe to leave out. `local.ts` is `.gitignore`d.
 
 ---
 
@@ -606,6 +605,9 @@ so Which-Key shows every tag description on Outlook and nothing anywhere else ([
 `Escape` passes straight through so the task-entry UI closes without leaving Insert. Any other
 `Escape` behaves normally ([L3224](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L3224), [L3245](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L3245)).
 
+**TELS** (`www.tels.net`) — `!` then a key changes the ticket search in the URL. `m` is you, `j` is
+your boss, and `i` is IT Request. The names come from `local.ts` ([L3563](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L3563)).
+
 **Ignore sites** — `10.0.1.108`, `100.124.253.95`, `vim-editor-online.vercel.app`, and the Tailscale
 SSH re-auth page pass every keystroke through untouched ([L2147](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2147)).
 
@@ -662,8 +664,9 @@ SSH re-auth page pass every keystroke through untouched ([L2147](https://github.
 glide-config/
 ├── glide.ts              # The config. 4,189 lines, heavily commented.
 ├── currently-inactive.ts # Working code kept for reference, not loaded.
+├── example.local.ts      # Template for local.ts. Names only, no features.
 ├── README.md
-└── local.ts              # Optional, gitignored, machine-specific overrides.
+└── local.ts              # Optional, gitignored. Copy of example.local.ts with real names.
 ```
 
 `currently-inactive.ts` holds a URLQuery API integration (OS command path resolution, a `runCommand`
