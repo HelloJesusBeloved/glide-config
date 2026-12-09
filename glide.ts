@@ -2291,6 +2291,62 @@ glide.keymaps.set("normal", "e", ({ tab_id }) =>
 );
 
 
+//12. 1d - Insert the date and your name into the focused text field
+//Source: Grok
+//
+// "type" inserts the stamp at the caret. "paste" copies it and presses
+// Ctrl+V, which can open Firefox's one-item Paste menu on sites like Outlook.
+const dateStampDelivery: "type" | "paste" = "type";
+
+function dateAndNameStamp(): string {
+    const now = new Date();
+    const date = now.toLocaleDateString("en-US", {
+        weekday: "long",
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+    });
+    const time = now.toLocaleTimeString("en-US", {
+        hour: "numeric",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: true,
+    }).replace(/[\u202f\u00a0]/g, " ");
+    const name = glide.g.my_name?.trim();
+    if (!name) throw new Error("Set glide.g.my_name in local.ts.");
+    return `${date} ${time}\n${name} - `;
+}
+
+async function focusedFieldIsEditable(tab_id: number): Promise<boolean> {
+    return await glide.content.execute(() => {
+        const el = document.activeElement;
+        if (!el || el === document.body || el === document.documentElement) return false;
+        if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+            return !el.readOnly && !el.disabled;
+        }
+        return el instanceof HTMLElement && el.isContentEditable;
+    }, { tab_id });
+}
+
+safeDel("normal", "1d");
+glide.keymaps.set("normal", "1d", async ({ tab_id }) => {
+    const stamp = dateAndNameStamp();
+    if (!(await focusedFieldIsEditable(tab_id))) {
+        throw new Error("No text field is focused.");
+    }
+    if (dateStampDelivery === "paste") {
+        await navigator.clipboard.writeText(stamp);
+        await glide.excmds.execute("mode_change insert");
+        await glide.keys.send("<C-v>", { skip_mappings: true });
+        return;
+    }
+    await insertText(tab_id, stamp);
+    await glide.excmds.execute("mode_change insert");
+}, {
+    description: "Insert the date and your name",
+});
+
+
 
 //General Keybind Mapping/Re-mapping
 
