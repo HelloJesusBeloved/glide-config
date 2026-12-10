@@ -2351,6 +2351,108 @@ glide.keymaps.set("normal", "1d", async ({ tab_id }) => {
 
 //General Keybind Mapping/Re-mapping
 
+// Swap gi and gI. gi focuses the largest editable element. gI returns
+// to the last input. Glide's own biggest-area picker is not exported,
+// so this is the same measurement it uses.
+//Source: Grok
+safeDel("normal", "gi");
+safeDel("normal", "gI");
+
+// Glide shows a top-bar notification when hinting finds nothing, and it
+// does that before pick() runs. Check first and log to the repl instead.
+async function pageHasEditableHint(tab_id: number): Promise<boolean> {
+    return await glide.content.execute(() => {
+        const editableInputTypes = new Set([
+            "text", "search", "email", "url", "number", "password", "date", "tel",
+        ]);
+
+        const isEditable = (element: Element): boolean => {
+            const nodeName = element.nodeName.toUpperCase();
+            if (nodeName === "INPUT" || nodeName === "HTML:INPUT") {
+                const input = element as HTMLInputElement;
+                if (input.disabled || input.readOnly) return false;
+                return input.type === undefined || editableInputTypes.has(input.type);
+            }
+            if ((element as HTMLInputElement).readOnly === true) return false;
+            if (nodeName === "SELECT" || nodeName === "TEXTAREA" || nodeName === "OBJECT") {
+                return true;
+            }
+            if ((element as HTMLElement).contentEditable?.toUpperCase() === "TRUE") return true;
+            const role = element.getAttribute("role");
+            return role === "application" || role === "textbox";
+        };
+
+        const isVisible = (element: HTMLElement): boolean => {
+            if (typeof element.checkVisibility === "function" && !element.checkVisibility({
+                contentVisibilityAuto: true,
+                opacityProperty: true,
+                visibilityProperty: true,
+            })) return false;
+            const rect = element.getBoundingClientRect();
+            if (rect.width === 0 && rect.height === 0) return false;
+            if (rect.bottom <= 0 || rect.top >= window.innerHeight) return false;
+            if (rect.left >= window.innerWidth) return false;
+            return true;
+        };
+
+        const walk = (root: ParentNode): boolean => {
+            for (const node of root.querySelectorAll("*")) {
+                const element = node as HTMLElement;
+                if (isEditable(element) && isVisible(element)) return true;
+                if (element.shadowRoot && walk(element.shadowRoot)) return true;
+            }
+            return false;
+        };
+
+        return walk(document);
+    }, { tab_id });
+}
+
+glide.keymaps.set("normal", "gi", async ({ tab_id }) => {
+    let found = false;
+    try {
+        found = await pageHasEditableHint(tab_id);
+    } catch (error) {
+        console.error("[gi]", error);
+        return;
+    }
+    if (!found) {
+        console.log("No hints found");
+        return;
+    }
+
+    glide.hints.show({
+        auto_activate: true,
+        editable: true,
+        pick: async ({ hints, content }) => {
+            if (!hints.length) return [];
+
+            const areas = await content.map(
+                (element) => element.offsetWidth * element.offsetHeight,
+            );
+            let biggest = hints[0];
+            let biggestArea = areas[0] ?? -1;
+
+            for (let i = 1; i < hints.length; i++) {
+                const area = areas[i] ?? -1;
+                const hint = hints[i];
+                if (hint && area > biggestArea) {
+                    biggest = hint;
+                    biggestArea = area;
+                }
+            }
+
+            return biggest ? [biggest] : [];
+        },
+    });
+}, {
+    description: "Focus the largest editable element",
+});
+
+glide.keymaps.set("normal", "gI", "focusinput last", {
+    description: "Focus the last input",
+});
+
 //Re-map Alt h and l to leader h and leader l
 //Source: pretty much the official docs, since I gave them to ChatGPT and it just replaced what I wanted with what they had as an example
 //1. Remove old Alt h and l mappings
