@@ -1874,15 +1874,24 @@ glide.keymaps.set("normal", "tr", "tab_reopen", {
     description: "Reopen last closed tab",
 });
 
-//K. tf - Hint Tabs, Tab Groups, and the New Tab button with <leader>F
+//K. F / tf - Swap Glide's new-tab hint with the tab-strip hint.
+// F hints tabs, tab groups, and the new-tab button.
+// tf follows a hinted link in a new tab, which is what F did before.
 //Source: ChatGPT and Me
-glide.keymaps.set("normal", "tf", () => {
+safeDel("normal", "tf");
+safeDel("normal", "F");
+
+glide.keymaps.set("normal", "F", () => {
     glide.hints.show({
         location: "browser-ui",
         selector: ".tabbrowser-tab, .tab-group-label, #tabs-newtab-button.toolbarbutton-1",
     });
 }, {
     description: "Hint tabs, tab groups, and new tab button",
+});
+
+glide.keymaps.set("normal", "tf", "hint --action=newtab-click", {
+    description: "Follow a link in a new tab",
 });
 
 //L. <leader>N - Pick a Firefox container and open a new tab in it.

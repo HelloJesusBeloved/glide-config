@@ -74,7 +74,7 @@ use Firefox's native discard path, so unloaded tabs play the real fade-to-grey a
 Beyond unloading: `ts` sends the tab to a Firefox Sync device through a verified picker, `tcc`
 clears cookies and site data by driving Firefox's own trust panel, `tmn` moves the tab to a new
 window, `tmm` moves it to a Firefox mini window, `tb` sends it to the bottom, `tt` sends it to the top (above a tab group, not into it), `th` focuses it in the sidebar, `tr` reopens the last closed
-tab, and `tf` hints tabs, tab groups and the new-tab button at once.
+tab, and `F` hints tabs, tab groups and the new-tab button at once.
 
 ### Sites that know what mode they want
 
@@ -476,7 +476,8 @@ Then reload from inside Glide with `:config_reload` or `<leader>c` (this config'
 | `tt` | Move current tab to the top of the list, above a tab group | [L1776](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1776) |
 | `th` | Focus the current tab in the tab sidebar | [L1765](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L1765) |
 | `tr` | Reopen the last closed tab | [L1786](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L1786) |
-| `tf` | Hint tabs, tab groups and the new-tab button | [L1792](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L1792) |
+| `F` | Hint tabs, tab groups and the new-tab button | [L1884](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1884) |
+| `tf` | Follow a hinted link in a new tab | [L1893](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1893) |
 | `<leader>n` | Open a new tab | [L2102](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2102) |
 | `<leader>N` | Pick a Firefox container and open a new tab in it | [L1804](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L1804) |
 | `3` + key | Insta-tab: jump to the tab bound to that key, or open its URL if none are open | [L2042](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2042) |
