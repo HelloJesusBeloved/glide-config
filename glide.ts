@@ -996,15 +996,23 @@ glide.keymaps.set("normal", "tw", async ({ tab_id }) => {
     description: "Toggle screen wake lock for current tab",
 });
 
-//B. tmn / tmm - Move the current tab to a new window, or a Firefox mini window
-// Source: ChatGPT
+//B. tmn / tmm / tmb - Move the current tab out, and put it back
+// Source: ChatGPT (tmb: Grok)
 //
 // safeDel("tm") first. It deletes tm and every mapping that starts with tm,
-// so it has to run before tmn and tmm are registered.
+// so it has to run before tmn, tmm, and tmb are registered.
+//
+// tmn does not remember where a tab came from, so the home is stored here.
+// Tab ids do not survive a config reload, so neither does this map.
+// tmm's mini window already remembers its own origin.
+
+const tabHomes = new Map<number, { windowId: number; index: number }>();
 
 safeDel("normal", "tm");
 
 glide.keymaps.set("normal", "tmn", async ({ tab_id }) => {
+    const tab = await browser.tabs.get(tab_id);
+    tabHomes.set(tab_id, { windowId: tab.windowId, index: tab.index });
     await browser.windows.create({
         tabId: tab_id,
     });
@@ -1054,6 +1062,77 @@ glide.keymaps.set("normal", "tmm", () => {
     });
 }, {
     description: "Move tab to a Firefox mini window",
+});
+
+// Put a tmm tab back through the same chrome path that popped it.
+// A mini window may not have the main toolbar, so hint the selected tab.
+function restoreMiniWindowTab(): Promise<boolean> {
+    return new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(false), 1000);
+        glide.hints.show({
+            location: "browser-ui",
+            selector: ".tabbrowser-tab[selected]",
+            auto_activate: true,
+            async action({ content }) {
+                clearTimeout(timer);
+                try {
+                    const returned = await content.execute((tab) => {
+                        const view = (tab.ownerGlobal ?? tab.ownerDocument.defaultView) as (Window & {
+                            ChromeUtils?: {
+                                importESModule(url: string): {
+                                    MiniWindowManager?: {
+                                        _miniWindowForBrowser?(browser: Element): {
+                                            returnToOriginWin?(focus: boolean, method?: string): void;
+                                        } | undefined;
+                                    };
+                                };
+                            };
+                        }) | null;
+                        const ChromeUtils = view?.ChromeUtils;
+                        if (!ChromeUtils?.importESModule) return false;
+                        const { MiniWindowManager } = ChromeUtils.importESModule(
+                            "moz-src:///browser/components/miniwindow/MiniWindowManager.sys.mjs",
+                        );
+                        const browserEl = (tab as HTMLElement & { linkedBrowser?: Element }).linkedBrowser;
+                        const mini = browserEl
+                            ? MiniWindowManager?._miniWindowForBrowser?.(browserEl)
+                            : undefined;
+                        if (!mini?.returnToOriginWin) return false;
+                        mini.returnToOriginWin(true, "put_tab_back");
+                        return true;
+                    });
+                    resolve(returned === true);
+                } catch (error) {
+                    console.error("[tmb]", error);
+                    resolve(false);
+                }
+            },
+        });
+    });
+}
+
+glide.keymaps.set("normal", "tmb", async ({ tab_id }) => {
+    if (await restoreMiniWindowTab()) {
+        tabHomes.delete(tab_id);
+        return;
+    }
+
+    const home = tabHomes.get(tab_id);
+    if (!home) return;
+
+    try {
+        await browser.windows.get(home.windowId);
+    } catch {
+        tabHomes.delete(tab_id);
+        glideError("The window this tab came from is closed.");
+    }
+
+    await browser.tabs.move(tab_id, { windowId: home.windowId, index: home.index });
+    await browser.tabs.update(tab_id, { active: true });
+    await browser.windows.update(home.windowId, { focused: true });
+    tabHomes.delete(tab_id);
+}, {
+    description: "Move tab back to where it was",
 });
 
 //C. Tab Unloading: tuu (MRU current), tua (all other tabs), tuf (hint to unload)

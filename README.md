@@ -73,7 +73,7 @@ use Firefox's native discard path, so unloaded tabs play the real fade-to-grey a
 
 Beyond unloading: `ts` sends the tab to a Firefox Sync device through a verified picker, `tcc`
 clears cookies and site data by driving Firefox's own trust panel, `tmn` moves the tab to a new
-window, `tmm` moves it to a Firefox mini window, `tb` sends it to the bottom, `tt` sends it to the top (above a tab group, not into it), `th` focuses it in the sidebar, `tr` reopens the last closed
+window, `tmm` moves it to a Firefox mini window, `tmb` puts either one back where it was, `tb` sends it to the bottom, `tt` sends it to the top (above a tab group, not into it), `th` focuses it in the sidebar, `tr` reopens the last closed
 tab, and `F` hints tabs, tab groups and the new-tab button at once.
 
 ### Sites that know what mode they want
@@ -470,8 +470,9 @@ Then reload from inside Glide with `:config_reload` or `<leader>c` (this config'
 | `tuf` | Hint the tab strip and unload the chosen tab | [L1072](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L1072) |
 | `ts` | Send current tab to a Firefox Sync device | [L1497](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L1497) |
 | `tcc` | Clear cookies and site data for the current site | [L1743](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L1743) |
-| `tmn` | Move current tab to a new window | [L1006](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1006) |
-| `tmm` | Move current tab to a Firefox mini window | [L1017](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1017) |
+| `tmn` | Move current tab to a new window | [L1013](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1013) |
+| `tmm` | Move current tab to a Firefox mini window | [L1026](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1026) |
+| `tmb` | Move a tmn or tmm tab back to where it was | [L1114](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1114) |
 | `tb` | Move current tab to the bottom of the list | [L1754](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L1754) |
 | `tt` | Move current tab to the top of the list, above a tab group | [L1776](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1776) |
 | `th` | Focus the current tab in the tab sidebar | [L1765](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L1765) |
