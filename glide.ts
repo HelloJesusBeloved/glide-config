@@ -1044,6 +1044,44 @@ async function rememberTabHome(tabId: number): Promise<void> {
     });
 }
 
+function isBlankTab(tab: browser.tabs.Tab): boolean {
+    const url = tab.url ?? tab.pendingUrl ?? "";
+    return url === "" || url === "about:blank" || url === "about:newtab" || url === "about:home";
+}
+
+// A pop sometimes leaves a new about:blank behind so the old window is not empty.
+async function closeNewBlankTabs(windowId: number, before: Set<number>): Promise<void> {
+    const tabs = await browser.tabs.query({ windowId });
+    const blanks = tabs.filter(tab => tab.id != null && !before.has(tab.id) && isBlankTab(tab));
+    if (blanks.length === 0 || blanks.length >= tabs.length) return;
+    await browser.tabs.remove(blanks.map(tab => tab.id!));
+}
+
+// Vertical tab strip: the tab above is the next lower index.
+async function focusTabAbove(windowId: number, oldIndex: number): Promise<void> {
+    const tabs = await browser.tabs.query({ windowId });
+    const above = tabs
+        .filter(tab => tab.index < oldIndex)
+        .sort((a, b) => b.index - a.index)[0];
+    const next = above ?? tabs.slice().sort((a, b) => a.index - b.index)[0];
+    await browser.windows.update(windowId, { focused: true });
+    if (next?.id != null) await browser.tabs.update(next.id, { active: true });
+    // The mini window can take focus a moment after it finishes opening.
+    setTimeout(() => {
+        void browser.windows.update(windowId, { focused: true });
+        if (next?.id != null) void browser.tabs.update(next.id, { active: true });
+    }, 200);
+}
+
+async function focusReturnedTab(windowId: number, tabId: number): Promise<void> {
+    await browser.windows.update(windowId, { focused: true });
+    await browser.tabs.update(tabId, { active: true });
+    setTimeout(() => {
+        void browser.windows.update(windowId, { focused: true });
+        void browser.tabs.update(tabId, { active: true });
+    }, 200);
+}
+
 safeDel("normal", "tm");
 
 glide.keymaps.set("normal", "tmn", async ({ tab_id }) => {
@@ -1067,51 +1105,73 @@ glide.keymaps.set("normal", "tmn", async ({ tab_id }) => {
 // Firefox's mini window is not a WebExtensions window type. Pop the real
 // tab through MiniWindowManager, the same chrome path as Move to Mini Window.
 // The config document is a mirror, so reach the tab from browser UI.
+// Leave focus on the tab above in this window. The mini window stays unfocused
+// until it is clicked, which is also when tmb will see it.
 glide.keymaps.set("normal", "tmm", async ({ tab_id }) => {
+    const tab = await browser.tabs.get(tab_id);
+    const originWindowId = tab.windowId;
+    const originIndex = tab.index;
+    const before = new Set(
+        (await browser.tabs.query({ windowId: originWindowId }))
+            .map(item => item.id)
+            .filter((id): id is number => id != null),
+    );
     await rememberTabHome(tab_id);
-    glide.hints.show({
-        location: "browser-ui",
-        selector: "#PanelUI-menu-button",
-        auto_activate: true,
-        async action({ content }) {
-            const popped = await content.execute((anchor) => {
-                const tab = anchor.ownerDocument.querySelector<HTMLElement>(
-                    '.tabbrowser-tab[selected]:not([selected="false"])',
-                );
-                if (!tab) throw new Error("No selected Firefox tab found.");
-                const view = (tab.ownerGlobal ?? tab.ownerDocument.defaultView) as (Window & {
-                    ChromeUtils?: {
-                        importESModule(url: string): {
-                            MiniWindowManager?: {
-                                popTab(tab: Element, entryPoint: string): Promise<unknown>;
+
+    const popped = await new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(false), 2000);
+        glide.hints.show({
+            location: "browser-ui",
+            selector: "#PanelUI-menu-button",
+            auto_activate: true,
+            async action({ content }) {
+                clearTimeout(timer);
+                try {
+                    const opened = await content.execute((anchor) => {
+                        const selected = anchor.ownerDocument.querySelector<HTMLElement>(
+                            '.tabbrowser-tab[selected]:not([selected="false"])',
+                        );
+                        if (!selected) throw new Error("No selected Firefox tab found.");
+                        const view = (selected.ownerGlobal ?? selected.ownerDocument.defaultView) as (Window & {
+                            ChromeUtils?: {
+                                importESModule(url: string): {
+                                    MiniWindowManager?: {
+                                        popTab(tab: Element, entryPoint: string): Promise<unknown>;
+                                    };
+                                };
                             };
-                        };
-                    };
-                }) | null;
-                const ChromeUtils = view?.ChromeUtils;
-                if (!ChromeUtils?.importESModule) {
-                    throw new Error("Mini window is not available in this Glide build.");
+                        }) | null;
+                        const ChromeUtils = view?.ChromeUtils;
+                        if (!ChromeUtils?.importESModule) {
+                            throw new Error("Mini window is not available in this Glide build.");
+                        }
+                        const { MiniWindowManager } = ChromeUtils.importESModule(
+                            "moz-src:///browser/components/miniwindow/MiniWindowManager.sys.mjs",
+                        );
+                        if (!MiniWindowManager?.popTab) {
+                            throw new Error("Mini window is not available in this Glide build.");
+                        }
+                        return MiniWindowManager.popTab(selected, "glide").then(result => result != null);
+                    });
+                    resolve(opened === true);
+                } catch (error) {
+                    console.error("[tmm]", error);
+                    resolve(false);
                 }
-                const { MiniWindowManager } = ChromeUtils.importESModule(
-                    "moz-src:///browser/components/miniwindow/MiniWindowManager.sys.mjs",
-                );
-                if (!MiniWindowManager?.popTab) {
-                    throw new Error("Mini window is not available in this Glide build.");
-                }
-                return MiniWindowManager.popTab(tab, "glide").then(result => result != null);
-            });
-            if (!popped) {
-                throw new Error("Could not open a mini window. Check browser.mini-window.enabled.");
-            }
-        },
+            },
+        });
     });
+    if (!popped) return;
+
+    await closeNewBlankTabs(originWindowId, before);
+    await focusTabAbove(originWindowId, originIndex);
 }, {
     description: "Move tab to a Firefox mini window",
 });
 
-// The mini window does not show its tab strip, so hinting it only
-// reports "No hints found". Move the tab back ourselves. tmm records
-// the same home tmn does, before Firefox pops the tab out.
+// Moving the last tab out of a window makes Firefox invent a blank tab, and
+// that blank can land in the window the real tab is returning to. Plant a
+// dummy tab first, move the real one, then close the window we left.
 
 glide.keymaps.set("normal", "tmb", async ({ tab_id }) => {
     const home = (await tabHomeRead())[String(tab_id)];
@@ -1127,9 +1187,27 @@ glide.keymaps.set("normal", "tmb", async ({ tab_id }) => {
         glideError("The window this tab came from is closed.");
     }
 
+    const source = await browser.tabs.get(tab_id);
+    const sourceWindowId = source.windowId;
+    const sourceCount = (await browser.tabs.query({ windowId: sourceWindowId })).length;
+    const homeBefore = new Set(
+        (await browser.tabs.query({ windowId: home.windowId }))
+            .map(item => item.id)
+            .filter((id): id is number => id != null),
+    );
+
+    let planted = false;
+    if (sourceCount === 1 && sourceWindowId !== home.windowId) {
+        await browser.tabs.create({ windowId: sourceWindowId, url: "about:blank", active: false });
+        planted = true;
+    }
+
     await browser.tabs.move(tab_id, { windowId: home.windowId, index: home.index });
-    await browser.tabs.update(tab_id, { active: true });
-    await browser.windows.update(home.windowId, { focused: true });
+    if (planted) {
+        await browser.windows.remove(sourceWindowId).catch(() => undefined);
+    }
+    await closeNewBlankTabs(home.windowId, homeBefore);
+    await focusReturnedTab(home.windowId, tab_id);
     await tabHomeChange(homes => {
         delete homes[String(tab_id)];
         return homes;
