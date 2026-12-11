@@ -470,8 +470,8 @@ Then reload from inside Glide with `:config_reload` or `<leader>c` (this config'
 | `tuf` | Hint the tab strip and unload the chosen tab | [L1072](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L1072) |
 | `ts` | Send current tab to a Firefox Sync device | [L1497](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L1497) |
 | `tcc` | Clear cookies and site data for the current site | [L1743](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L1743) |
-| `tmn` | Move current tab to a new window, stay on the previous tab | [L1085](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1085) |
-| `tmm` | Move current tab to a Firefox mini window, stay on the previous tab | [L1111](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1111) |
+| `tmn` | Move current tab to a new window and keep that window focused | [L1091](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1091) |
+| `tmm` | Move current tab to a Firefox mini window, stay on the previous tab | [L1117](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1117) |
 | `tmb` | Move that tab back and focus it. A mini window must be clicked first | [L1200](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1200) |
 | `tb` | Move current tab to the bottom of the list | [L1754](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L1754) |
 | `tt` | Move current tab to the top of the list, above a tab group | [L1776](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1776) |

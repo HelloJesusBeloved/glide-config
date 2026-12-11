@@ -1070,13 +1070,19 @@ async function tabToReturnTo(windowId: number, leavingTabId: number): Promise<nu
     return mostRecentlyUsedTab(tabs, leavingTabId)?.id;
 }
 
-async function focusReturnedTo(windowId: number, tabId: number | undefined): Promise<void> {
-    await browser.windows.update(windowId, { focused: true });
-    if (tabId != null) await browser.tabs.update(tabId, { active: true });
-    // The popped window can take focus a moment after it finishes opening.
+// Select the previous tab before the pop, so Firefox never activates the
+// neighbor. Does not focus the window: tmn's new window keeps focus.
+async function selectTab(tabId: number | undefined): Promise<void> {
+    if (tabId == null) return;
+    await browser.tabs.update(tabId, { active: true });
+}
+
+// The mini window takes focus as it opens. Give it back without changing
+// which tab is selected.
+function focusWindow(windowId: number): void {
+    void browser.windows.update(windowId, { focused: true });
     setTimeout(() => {
         void browser.windows.update(windowId, { focused: true });
-        if (tabId != null) void browser.tabs.update(tabId, { active: true });
     }, 200);
 }
 
@@ -1086,6 +1092,7 @@ glide.keymaps.set("normal", "tmn", async ({ tab_id }) => {
     const originWindowId = (await browser.tabs.get(tab_id)).windowId;
     const returnTo = await tabToReturnTo(originWindowId, tab_id);
     await rememberTabHome(tab_id);
+    await selectTab(returnTo);
     const created = await browser.windows.create({
         tabId: tab_id,
     });
@@ -1098,7 +1105,6 @@ glide.keymaps.set("normal", "tmn", async ({ tab_id }) => {
             return homes;
         });
     }
-    await focusReturnedTo(originWindowId, returnTo);
 }, {
     description: "Move tab to a new window",
 });
@@ -1112,6 +1118,9 @@ glide.keymaps.set("normal", "tmm", async ({ tab_id }) => {
     const tab = await browser.tabs.get(tab_id);
     const originWindowId = tab.windowId;
     const returnTo = await tabToReturnTo(originWindowId, tab_id);
+    document.querySelector('.tabbrowser-tab[selected]:not([selected="false"])')
+        ?.setAttribute("data-glide-pop", "");
+    await selectTab(returnTo);
     const before = new Set(
         (await browser.tabs.query({ windowId: originWindowId }))
             .map(item => item.id)
@@ -1130,9 +1139,10 @@ glide.keymaps.set("normal", "tmm", async ({ tab_id }) => {
                 try {
                     const opened = await content.execute((anchor) => {
                         const selected = anchor.ownerDocument.querySelector<HTMLElement>(
-                            '.tabbrowser-tab[selected]:not([selected="false"])',
+                            ".tabbrowser-tab[data-glide-pop]",
                         );
-                        if (!selected) throw new Error("No selected Firefox tab found.");
+                        if (!selected) throw new Error("No tab marked to move.");
+                        selected.removeAttribute("data-glide-pop");
                         const view = (selected.ownerGlobal ?? selected.ownerDocument.defaultView) as (Window & {
                             ChromeUtils?: {
                                 importESModule(url: string): {
@@ -1162,10 +1172,11 @@ glide.keymaps.set("normal", "tmm", async ({ tab_id }) => {
             },
         });
     });
+    document.querySelector("[data-glide-pop]")?.removeAttribute("data-glide-pop");
     if (!popped) return;
 
     await closeNewBlankTabs(originWindowId, before);
-    await focusReturnedTo(originWindowId, returnTo);
+    focusWindow(originWindowId);
 }, {
     description: "Move tab to a Firefox mini window",
 });
