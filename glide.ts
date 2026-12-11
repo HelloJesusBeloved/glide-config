@@ -1045,8 +1045,13 @@ async function rememberTabHome(tabId: number): Promise<void> {
 }
 
 function isBlankTab(tab: browser.tabs.Tab): boolean {
-    const url = tab.url ?? tab.pendingUrl ?? "";
-    return url === "" || url === "about:blank" || url === "about:newtab" || url === "about:home";
+    const url = tab.url || tab.pendingUrl || "";
+    return url === ""
+        || url === "about:blank"
+        || url.startsWith("about:blank")
+        || url === "about:newtab"
+        || url.startsWith("about:newtab")
+        || url === "about:home";
 }
 
 // A pop sometimes leaves a new about:blank behind so the old window is not empty.
@@ -1070,15 +1075,6 @@ async function focusTabAbove(windowId: number, oldIndex: number): Promise<void> 
     setTimeout(() => {
         void browser.windows.update(windowId, { focused: true });
         if (next?.id != null) void browser.tabs.update(next.id, { active: true });
-    }, 200);
-}
-
-async function focusReturnedTab(windowId: number, tabId: number): Promise<void> {
-    await browser.windows.update(windowId, { focused: true });
-    await browser.tabs.update(tabId, { active: true });
-    setTimeout(() => {
-        void browser.windows.update(windowId, { focused: true });
-        void browser.tabs.update(tabId, { active: true });
     }, 200);
 }
 
@@ -1169,9 +1165,37 @@ glide.keymaps.set("normal", "tmm", async ({ tab_id }) => {
     description: "Move tab to a Firefox mini window",
 });
 
-// Moving the last tab out of a window makes Firefox invent a blank tab, and
-// that blank can land in the window the real tab is returning to. Plant a
-// dummy tab first, move the real one, then close the window we left.
+// A mini window's Put tab back button is #mini-window-restore-button.
+// Its toolbar is slid off the top until revealed, so show it, then press
+// the button. That is Firefox's own restore, which focuses the tab and
+// does not invent a blank one. tabs.move does both of those wrong, and
+// closing the source window afterwards kills this script before focus runs.
+
+function pressPutTabBack(): Promise<boolean> {
+    return new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(false), 1000);
+        glide.hints.show({
+            location: "browser-ui",
+            selector: "#mini-window-restore-button",
+            auto_activate: true,
+            async action({ content }) {
+                clearTimeout(timer);
+                try {
+                    const pressed = await content.execute((button) => {
+                        const el = button as HTMLElement & { doCommand?: () => void };
+                        if (el.doCommand) el.doCommand();
+                        else el.dispatchEvent(new Event("command", { bubbles: true }));
+                        return true;
+                    });
+                    resolve(pressed === true);
+                } catch (error) {
+                    console.error("[tmb]", error);
+                    resolve(false);
+                }
+            },
+        });
+    });
+}
 
 glide.keymaps.set("normal", "tmb", async ({ tab_id }) => {
     const home = (await tabHomeRead())[String(tab_id)];
@@ -1185,6 +1209,24 @@ glide.keymaps.set("normal", "tmb", async ({ tab_id }) => {
             return homes;
         });
         glideError("The window this tab came from is closed.");
+    }
+
+    const restore = document.getElementById("mini-window-restore-button");
+    if (restore && !restore.hasAttribute("hidden")) {
+        const toolbox = document.getElementById("navigator-toolbox");
+        if (toolbox) {
+            toolbox.classList.add("mini-window-revealed");
+            toolbox.style.setProperty("transform", "none", "important");
+            toolbox.style.setProperty("opacity", "1", "important");
+        }
+        await new Promise(resolve => setTimeout(resolve, 100));
+        if (await pressPutTabBack()) {
+            await tabHomeChange(homes => {
+                delete homes[String(tab_id)];
+                return homes;
+            });
+        }
+        return;
     }
 
     const source = await browser.tabs.get(tab_id);
@@ -1202,16 +1244,20 @@ glide.keymaps.set("normal", "tmb", async ({ tab_id }) => {
         planted = true;
     }
 
-    await browser.tabs.move(tab_id, { windowId: home.windowId, index: home.index });
-    if (planted) {
-        await browser.windows.remove(sourceWindowId).catch(() => undefined);
-    }
+    const moved = await browser.tabs.move(tab_id, { windowId: home.windowId, index: home.index });
+    const landed = Array.isArray(moved) ? moved[0] : moved;
+    const landedId = landed?.id ?? tab_id;
+    await new Promise(resolve => setTimeout(resolve, 50));
     await closeNewBlankTabs(home.windowId, homeBefore);
-    await focusReturnedTab(home.windowId, tab_id);
+    await browser.windows.update(home.windowId, { focused: true });
+    await browser.tabs.update(landedId, { active: true });
     await tabHomeChange(homes => {
         delete homes[String(tab_id)];
         return homes;
     });
+    if (planted && sourceWindowId !== home.windowId) {
+        await browser.windows.remove(sourceWindowId).catch(() => undefined);
+    }
 }, {
     description: "Move tab back to where it was",
 });
