@@ -2083,39 +2083,69 @@ glide.keymaps.set("normal", "th", () => {
                         moveTabForward(): void;
                         moveTabBackward(): void;
                         selectedBrowser?: { focus(): void };
+                        tabContainer?: { ariaFocusedItem: unknown };
                     };
-                    __glideTabMoveKeys?: boolean;
+                    __glideTabMoveKeys?: boolean | ((event: KeyboardEvent) => void);
+                    __glideTabMoveClick?: (event: MouseEvent) => void;
+                    __glideTabMoveLegacy?: boolean;
                 }) | null;
                 if (!view) throw new Error("No browser window found.");
 
-                // j/k with Ctrl+Shift are the consoles, unless a tab is focused.
-                // Then they are the same move as Ctrl+Shift+Down / Up, and Escape
-                // leaves the tab strip. Armed once per window, the first time th
-                // runs, and it stays quiet otherwise.
-                if (!view.__glideTabMoveKeys) {
-                    view.__glideTabMoveKeys = true;
-                    view.addEventListener("keydown", (event) => {
-                        const active = view.document.activeElement as HTMLElement | null;
-                        const tab = active?.closest(".tabbrowser-tab");
-                        if (!tab) return;
+                // The ring is Firefox's tablist keyboard focus (ariaFocusedItem),
+                // not the page focus, so blur alone leaves it up. A click then
+                // moves that ring onto whatever tab you select.
+                const leaveTabStrip = () => {
+                    const tabs = view.gBrowser?.tabContainer;
+                    if (tabs) tabs.ariaFocusedItem = null;
+                    view.document.querySelectorAll(".tablist-keyboard-focus").forEach(el => {
+                        el.classList.remove("tablist-keyboard-focus");
+                    });
+                    const active = view.document.activeElement as HTMLElement | null;
+                    if (active?.closest(".tabbrowser-tab")) active.blur();
+                    view.gBrowser?.selectedBrowser?.focus();
+                };
+                const tabStripArmed = () =>
+                    view.gBrowser?.tabContainer?.ariaFocusedItem != null
+                    || view.document.querySelector(".tablist-keyboard-focus") != null;
 
-                        const plain = !event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey;
-                        if (plain && event.key === "Escape") {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            (tab as HTMLElement).blur();
-                            view.gBrowser?.selectedBrowser?.focus();
-                            return;
-                        }
+                // The first version of this listener cannot be removed. Keep it
+                // for j/k, and do not move the tab a second time.
+                if (view.__glideTabMoveKeys === true) view.__glideTabMoveLegacy = true;
+                if (typeof view.__glideTabMoveKeys === "function") {
+                    view.removeEventListener("keydown", view.__glideTabMoveKeys, true);
+                }
+                if (view.__glideTabMoveClick) {
+                    view.removeEventListener("mousedown", view.__glideTabMoveClick, true);
+                }
 
-                        if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return;
-                        if (event.code !== "KeyJ" && event.code !== "KeyK") return;
+                const onKey = (event: KeyboardEvent) => {
+                    if (!tabStripArmed()) return;
+                    const plain = !event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey;
+                    if (plain && event.key === "Escape") {
                         event.preventDefault();
                         event.stopPropagation();
-                        if (event.code === "KeyJ") view.gBrowser?.moveTabForward();
-                        else view.gBrowser?.moveTabBackward();
-                    }, true);
-                }
+                        leaveTabStrip();
+                        return;
+                    }
+                    if (view.__glideTabMoveLegacy) return;
+                    if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return;
+                    if (event.code !== "KeyJ" && event.code !== "KeyK") return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (event.code === "KeyJ") view.gBrowser?.moveTabForward();
+                    else view.gBrowser?.moveTabBackward();
+                };
+                const onClick = (event: MouseEvent) => {
+                    if (event.button !== 0 || !tabStripArmed()) return;
+                    const target = event.target;
+                    if (!(target instanceof Element) || !target.closest(".tabbrowser-tab")) return;
+                    // Firefox selects the tab, then puts the ring back. Clear it after.
+                    view.setTimeout(leaveTabStrip, 0);
+                };
+                view.__glideTabMoveKeys = onKey;
+                view.__glideTabMoveClick = onClick;
+                view.addEventListener("keydown", onKey, true);
+                view.addEventListener("mousedown", onClick, true);
 
                 const tab = anchor.ownerDocument.querySelector<HTMLElement>(
                     '.tabbrowser-tab[selected]:not([selected="false"])',

@@ -73,7 +73,7 @@ use Firefox's native discard path, so unloaded tabs play the real fade-to-grey a
 
 Beyond unloading: `ts` sends the tab to a Firefox Sync device through a verified picker, `tcc`
 clears cookies and site data by driving Firefox's own trust panel, `tmn` moves the tab to a new
-window, `tmm` moves it to a Firefox mini window, `tmb` puts either one back where it was, `tb` sends it to the bottom, `tt` sends it to the top (above a tab group, not into it), `th` focuses it in the sidebar (`<C-S-j>` / `<C-S-k>` move that tab, `<Esc>` leaves it), `tr` reopens the last closed
+window, `tmm` moves it to a Firefox mini window, `tmb` puts either one back where it was, `tb` sends it to the bottom, `tt` sends it to the top (above a tab group, not into it), `th` focuses it in the sidebar (`<C-S-j>` / `<C-S-k>` move that tab, `<Esc>` or a click leaves it), `tr` reopens the last closed
 tab, and `F` hints tabs, tab groups and the new-tab button at once.
 
 ### Sites that know what mode they want
@@ -477,7 +477,7 @@ Then reload from inside Glide with `:config_reload` or `<leader>c` (this config'
 | `tt` | Move current tab to the top of the list, above a tab group | [L1776](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1776) |
 | `th` | Focus the current tab in the tab sidebar | [L2074](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2074) |
 | `<C-S-j>` / `<C-S-k>` | While a tab is focused: move it down / up. Otherwise the consoles | [L2074](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2074) |
-| `<Esc>` | While a tab is focused: leave the tab strip | [L2074](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2074) |
+| `<Esc>` | While a tab is keyboard-highlighted: clear it. Clicking a tab clears it too | [L2074](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2074) |
 | `tr` | Reopen the last closed tab | [L1786](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L1786) |
 | `F` | Hint tabs, tab groups and the new-tab button | [L1884](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1884) |
 | `tf` | Follow a hinted link in a new tab | [L1893](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1893) |
