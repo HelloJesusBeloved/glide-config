@@ -2082,21 +2082,34 @@ glide.keymaps.set("normal", "th", () => {
                     gBrowser?: {
                         moveTabForward(): void;
                         moveTabBackward(): void;
+                        selectedBrowser?: { focus(): void };
                     };
                     __glideTabMoveKeys?: boolean;
                 }) | null;
                 if (!view) throw new Error("No browser window found.");
 
                 // j/k with Ctrl+Shift are the consoles, unless a tab is focused.
-                // Then they are the same move as Ctrl+Shift+Down / Up. Armed once
-                // per window, the first time th runs, and it stays quiet otherwise.
+                // Then they are the same move as Ctrl+Shift+Down / Up, and Escape
+                // leaves the tab strip. Armed once per window, the first time th
+                // runs, and it stays quiet otherwise.
                 if (!view.__glideTabMoveKeys) {
                     view.__glideTabMoveKeys = true;
                     view.addEventListener("keydown", (event) => {
+                        const active = view.document.activeElement as HTMLElement | null;
+                        const tab = active?.closest(".tabbrowser-tab");
+                        if (!tab) return;
+
+                        const plain = !event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey;
+                        if (plain && event.key === "Escape") {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            (tab as HTMLElement).blur();
+                            view.gBrowser?.selectedBrowser?.focus();
+                            return;
+                        }
+
                         if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return;
                         if (event.code !== "KeyJ" && event.code !== "KeyK") return;
-                        const active = view.document.activeElement as HTMLElement | null;
-                        if (!active?.closest(".tabbrowser-tab")) return;
                         event.preventDefault();
                         event.stopPropagation();
                         if (event.code === "KeyJ") view.gBrowser?.moveTabForward();
