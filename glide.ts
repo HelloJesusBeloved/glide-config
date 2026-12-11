@@ -1002,20 +1002,64 @@ glide.keymaps.set("normal", "tw", async ({ tab_id }) => {
 // safeDel("tm") first. It deletes tm and every mapping that starts with tm,
 // so it has to run before tmn, tmm, and tmb are registered.
 //
-// tmn does not remember where a tab came from, so the home is stored here.
-// Tab ids do not survive a config reload, so neither does this map.
-// tmm's mini window already remembers its own origin.
+// Each window evaluates this file on its own, so a Map here is invisible
+// to the window tmn or tmm just opened. Homes live in the profile instead.
+// Tab ids do not survive a browser restart; a stale entry just fails the
+// window lookup below.
 
-const tabHomes = new Map<number, { windowId: number; index: number }>();
+type TabHome = { windowId: number; index: number };
+
+const tabHomeFile = glide.path.join(glide.path.profile_dir, "glide-tab-homes.json");
+let tabHomeWrites: Promise<void> = Promise.resolve();
+
+async function tabHomeRead(): Promise<Record<string, TabHome>> {
+    if (!(await glide.fs.exists(tabHomeFile))) return {};
+    try {
+        const data = JSON.parse(await glide.fs.read(tabHomeFile, "utf8"));
+        if (!data || data.version !== 1 || typeof data.homes !== "object" || data.homes == null) {
+            return {};
+        }
+        return { ...data.homes };
+    } catch {
+        return {};
+    }
+}
+
+function tabHomeChange(
+    update: (homes: Record<string, TabHome>) => Record<string, TabHome>,
+): Promise<void> {
+    const task = tabHomeWrites.then(async () => {
+        const next = update(await tabHomeRead());
+        await glide.fs.write(tabHomeFile, JSON.stringify({ version: 1, homes: next }));
+    });
+    tabHomeWrites = task.catch(() => {});
+    return task;
+}
+
+async function rememberTabHome(tabId: number): Promise<void> {
+    const tab = await browser.tabs.get(tabId);
+    await tabHomeChange(homes => {
+        homes[String(tabId)] = { windowId: tab.windowId, index: tab.index };
+        return homes;
+    });
+}
 
 safeDel("normal", "tm");
 
 glide.keymaps.set("normal", "tmn", async ({ tab_id }) => {
-    const tab = await browser.tabs.get(tab_id);
-    tabHomes.set(tab_id, { windowId: tab.windowId, index: tab.index });
-    await browser.windows.create({
+    await rememberTabHome(tab_id);
+    const created = await browser.windows.create({
         tabId: tab_id,
     });
+    const movedId = created.tabs?.find(tab => tab.id != null)?.id;
+    if (movedId != null && movedId !== tab_id) {
+        await tabHomeChange(homes => {
+            const home = homes[String(tab_id)];
+            delete homes[String(tab_id)];
+            if (home) homes[String(movedId)] = home;
+            return homes;
+        });
+    }
 }, {
     description: "Move tab to a new window",
 });
@@ -1023,7 +1067,8 @@ glide.keymaps.set("normal", "tmn", async ({ tab_id }) => {
 // Firefox's mini window is not a WebExtensions window type. Pop the real
 // tab through MiniWindowManager, the same chrome path as Move to Mini Window.
 // The config document is a mirror, so reach the tab from browser UI.
-glide.keymaps.set("normal", "tmm", () => {
+glide.keymaps.set("normal", "tmm", async ({ tab_id }) => {
+    await rememberTabHome(tab_id);
     glide.hints.show({
         location: "browser-ui",
         selector: "#PanelUI-menu-button",
@@ -1064,73 +1109,31 @@ glide.keymaps.set("normal", "tmm", () => {
     description: "Move tab to a Firefox mini window",
 });
 
-// Put a tmm tab back through the same chrome path that popped it.
-// A mini window may not have the main toolbar, so hint the selected tab.
-function restoreMiniWindowTab(): Promise<boolean> {
-    return new Promise((resolve) => {
-        const timer = setTimeout(() => resolve(false), 1000);
-        glide.hints.show({
-            location: "browser-ui",
-            selector: ".tabbrowser-tab[selected]",
-            auto_activate: true,
-            async action({ content }) {
-                clearTimeout(timer);
-                try {
-                    const returned = await content.execute((tab) => {
-                        const view = (tab.ownerGlobal ?? tab.ownerDocument.defaultView) as (Window & {
-                            ChromeUtils?: {
-                                importESModule(url: string): {
-                                    MiniWindowManager?: {
-                                        _miniWindowForBrowser?(browser: Element): {
-                                            returnToOriginWin?(focus: boolean, method?: string): void;
-                                        } | undefined;
-                                    };
-                                };
-                            };
-                        }) | null;
-                        const ChromeUtils = view?.ChromeUtils;
-                        if (!ChromeUtils?.importESModule) return false;
-                        const { MiniWindowManager } = ChromeUtils.importESModule(
-                            "moz-src:///browser/components/miniwindow/MiniWindowManager.sys.mjs",
-                        );
-                        const browserEl = (tab as HTMLElement & { linkedBrowser?: Element }).linkedBrowser;
-                        const mini = browserEl
-                            ? MiniWindowManager?._miniWindowForBrowser?.(browserEl)
-                            : undefined;
-                        if (!mini?.returnToOriginWin) return false;
-                        mini.returnToOriginWin(true, "put_tab_back");
-                        return true;
-                    });
-                    resolve(returned === true);
-                } catch (error) {
-                    console.error("[tmb]", error);
-                    resolve(false);
-                }
-            },
-        });
-    });
-}
+// The mini window does not show its tab strip, so hinting it only
+// reports "No hints found". Move the tab back ourselves. tmm records
+// the same home tmn does, before Firefox pops the tab out.
 
 glide.keymaps.set("normal", "tmb", async ({ tab_id }) => {
-    if (await restoreMiniWindowTab()) {
-        tabHomes.delete(tab_id);
-        return;
-    }
-
-    const home = tabHomes.get(tab_id);
+    const home = (await tabHomeRead())[String(tab_id)];
     if (!home) return;
 
     try {
         await browser.windows.get(home.windowId);
     } catch {
-        tabHomes.delete(tab_id);
+        await tabHomeChange(homes => {
+            delete homes[String(tab_id)];
+            return homes;
+        });
         glideError("The window this tab came from is closed.");
     }
 
     await browser.tabs.move(tab_id, { windowId: home.windowId, index: home.index });
     await browser.tabs.update(tab_id, { active: true });
     await browser.windows.update(home.windowId, { focused: true });
-    tabHomes.delete(tab_id);
+    await tabHomeChange(homes => {
+        delete homes[String(tab_id)];
+        return homes;
+    });
 }, {
     description: "Move tab back to where it was",
 });

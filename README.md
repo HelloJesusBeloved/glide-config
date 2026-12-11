@@ -472,7 +472,7 @@ Then reload from inside Glide with `:config_reload` or `<leader>c` (this config'
 | `tcc` | Clear cookies and site data for the current site | [L1743](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L1743) |
 | `tmn` | Move current tab to a new window | [L1013](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1013) |
 | `tmm` | Move current tab to a Firefox mini window | [L1026](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1026) |
-| `tmb` | Move a tmn or tmm tab back to where it was | [L1114](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1114) |
+| `tmb` | Move a tmn or tmm tab back to where it was | [L1116](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1116) |
 | `tb` | Move current tab to the bottom of the list | [L1754](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L1754) |
 | `tt` | Move current tab to the top of the list, above a tab group | [L1776](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L1776) |
 | `th` | Focus the current tab in the tab sidebar | [L1765](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L1765) |
