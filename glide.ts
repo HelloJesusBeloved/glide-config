@@ -1062,25 +1062,29 @@ async function closeNewBlankTabs(windowId: number, before: Set<number>): Promise
     await browser.tabs.remove(blanks.map(tab => tab.id!));
 }
 
-// Vertical tab strip: the tab above is the next lower index.
-async function focusTabAbove(windowId: number, oldIndex: number): Promise<void> {
+// Ask before the pop. Firefox selects a replacement as the tab leaves, and
+// that updates lastAccessed, so a query afterwards just returns the tab
+// Firefox already picked. Same lastAccessed choice as tuu.
+async function tabToReturnTo(windowId: number, leavingTabId: number): Promise<number | undefined> {
     const tabs = await browser.tabs.query({ windowId });
-    const above = tabs
-        .filter(tab => tab.index < oldIndex)
-        .sort((a, b) => b.index - a.index)[0];
-    const next = above ?? tabs.slice().sort((a, b) => a.index - b.index)[0];
+    return mostRecentlyUsedTab(tabs, leavingTabId)?.id;
+}
+
+async function focusReturnedTo(windowId: number, tabId: number | undefined): Promise<void> {
     await browser.windows.update(windowId, { focused: true });
-    if (next?.id != null) await browser.tabs.update(next.id, { active: true });
-    // The mini window can take focus a moment after it finishes opening.
+    if (tabId != null) await browser.tabs.update(tabId, { active: true });
+    // The popped window can take focus a moment after it finishes opening.
     setTimeout(() => {
         void browser.windows.update(windowId, { focused: true });
-        if (next?.id != null) void browser.tabs.update(next.id, { active: true });
+        if (tabId != null) void browser.tabs.update(tabId, { active: true });
     }, 200);
 }
 
 safeDel("normal", "tm");
 
 glide.keymaps.set("normal", "tmn", async ({ tab_id }) => {
+    const originWindowId = (await browser.tabs.get(tab_id)).windowId;
+    const returnTo = await tabToReturnTo(originWindowId, tab_id);
     await rememberTabHome(tab_id);
     const created = await browser.windows.create({
         tabId: tab_id,
@@ -1094,6 +1098,7 @@ glide.keymaps.set("normal", "tmn", async ({ tab_id }) => {
             return homes;
         });
     }
+    await focusReturnedTo(originWindowId, returnTo);
 }, {
     description: "Move tab to a new window",
 });
@@ -1101,12 +1106,12 @@ glide.keymaps.set("normal", "tmn", async ({ tab_id }) => {
 // Firefox's mini window is not a WebExtensions window type. Pop the real
 // tab through MiniWindowManager, the same chrome path as Move to Mini Window.
 // The config document is a mirror, so reach the tab from browser UI.
-// Leave focus on the tab above in this window. The mini window stays unfocused
-// until it is clicked, which is also when tmb will see it.
+// Leave focus on the tab that was active before this one. The mini window stays
+// unfocused until it is clicked, which is also when tmb will see it.
 glide.keymaps.set("normal", "tmm", async ({ tab_id }) => {
     const tab = await browser.tabs.get(tab_id);
     const originWindowId = tab.windowId;
-    const originIndex = tab.index;
+    const returnTo = await tabToReturnTo(originWindowId, tab_id);
     const before = new Set(
         (await browser.tabs.query({ windowId: originWindowId }))
             .map(item => item.id)
@@ -1160,7 +1165,7 @@ glide.keymaps.set("normal", "tmm", async ({ tab_id }) => {
     if (!popped) return;
 
     await closeNewBlankTabs(originWindowId, before);
-    await focusTabAbove(originWindowId, originIndex);
+    await focusReturnedTo(originWindowId, returnTo);
 }, {
     description: "Move tab to a Firefox mini window",
 });
