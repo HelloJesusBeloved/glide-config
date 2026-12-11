@@ -1876,7 +1876,9 @@ glide.keymaps.set("normal", "tr", "tab_reopen", {
 
 //K. F / tf - Swap Glide's new-tab hint with the tab-strip hint.
 // F hints tabs, tab groups, and the new-tab button.
-// tf follows a hinted link in a new tab, which is what F did before.
+// tf opens the hinted link in a new tab. It does not use newtab-click:
+// that only sets target=_blank and clicks, so a page that calls
+// window.open is blocked as a popup.
 //Source: ChatGPT and Me
 safeDel("normal", "tf");
 safeDel("normal", "F");
@@ -1890,7 +1892,22 @@ glide.keymaps.set("normal", "F", () => {
     description: "Hint tabs, tab groups, and new tab button",
 });
 
-glide.keymaps.set("normal", "tf", "hint --action=newtab-click", {
+glide.keymaps.set("normal", "tf", () => {
+    glide.hints.show({
+        action: async ({ content }) => {
+            const href = await content.execute((element) => {
+                const link = (element.closest("a") ?? element) as HTMLAnchorElement;
+                const url = link.href;
+                if (!url || url.startsWith("javascript:")) return null;
+                return url;
+            });
+            if (!href) return;
+
+            const background = glide.prefs.get("browser.tabs.loadInBackground") !== false;
+            await browser.tabs.create({ url: href, active: !background });
+        },
+    });
+}, {
     description: "Follow a link in a new tab",
 });
 
