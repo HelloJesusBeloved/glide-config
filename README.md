@@ -608,6 +608,8 @@ so Which-Key shows every tag description on Outlook and nothing anywhere else ([
 | `!r` | Categories: Not Phishing, Returned | [L3186](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L3186) |
 | `@` | Clear two Outlook categories from an email | [L3194](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L3194) |
 
+The session-expired bar ("You need to sign in.") is clicked as soon as it appears ([L3796](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L3796)). The watcher matches that title and the Sign in button, not Fluent's generated class names.
+
 **Super Productivity** (`app.super-productivity.com`) — after `Enter` in Insert mode, the next
 `Escape` passes straight through so the task-entry UI closes without leaving Insert. Any other
 `Escape` behaves normally ([L3224](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L3224), [L3245](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L3245)).

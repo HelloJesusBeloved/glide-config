@@ -3790,6 +3790,62 @@ glide.autocmds.create(
 
 const OUTLOOK_URL_RE = /^https:\/\/outlook\.(office\.com|cloud\.microsoft)\//i;
 
+// The session-expired banner. Fluent rebuilds the hashed classes, so match
+// the title and the button text. One click per button element; a new bar
+// is a new button and gets clicked too.
+async function watchOutlookSignIn(tabId: number): Promise<void> {
+    try {
+        await glide.content.execute(() => {
+            const mark = "__glideOutlookSignIn";
+            const page = window as unknown as Record<string, boolean>;
+            if (page[mark]) return;
+            page[mark] = true;
+
+            const clicked = new WeakSet<HTMLButtonElement>();
+
+            const signInButton = (): HTMLButtonElement | null => {
+                for (const bar of document.querySelectorAll(".fui-MessageBar")) {
+                    const title = bar.querySelector(".fui-MessageBarTitle");
+                    if (title?.textContent?.trim() !== "You need to sign in.") continue;
+                    const button = bar.querySelector(".fui-MessageBarActions button");
+                    if (
+                        button instanceof HTMLButtonElement
+                        && button.textContent?.trim() === "Sign in"
+                    ) {
+                        return button;
+                    }
+                }
+                return null;
+            };
+
+            const clickSignIn = () => {
+                const button = signInButton();
+                if (!button || clicked.has(button)) return;
+                clicked.add(button);
+                button.click();
+            };
+
+            let scheduled = false;
+            new MutationObserver(() => {
+                if (scheduled) return;
+                scheduled = true;
+                requestAnimationFrame(() => {
+                    scheduled = false;
+                    clickSignIn();
+                });
+            }).observe(document.documentElement, {
+                childList: true,
+                subtree: true,
+            });
+            clickSignIn();
+        }, {
+            tab_id: tabId,
+        });
+    } catch {
+        // The tab closed, or the page does not allow content scripts.
+    }
+}
+
 // Set order tags are applied relative to their structure in the array.
 const outlookReverseOrder = false;
 
@@ -3862,7 +3918,7 @@ const OUTLOOK_PASSTHROUGH = [
 
 let outlookKeymapsActive = false;
 
-glide.autocmds.create("UrlEnter", /./, ({ url }) => {
+glide.autocmds.create("UrlEnter", /./, ({ url, tab_id }) => {
     let activeUrl = url;
     try {
         activeUrl = glide.ctx.url.href;
@@ -3884,6 +3940,8 @@ glide.autocmds.create("UrlEnter", /./, ({ url }) => {
         }
         return;
     }
+
+    void watchOutlookSignIn(tab_id);
 
     if (outlookKeymapsActive) {
         return;
@@ -3974,6 +4032,17 @@ glide.autocmds.create("UrlEnter", /./, ({ url }) => {
         });
     }
 });
+
+// Already on Outlook when the config loads: UrlEnter will not fire again.
+void (async () => {
+    try {
+        if (!OUTLOOK_URL_RE.test(glide.ctx.url.href)) return;
+        const tab = await glide.tabs.active();
+        if (tab.id != null) await watchOutlookSignIn(tab.id);
+    } catch {
+        // No tab yet.
+    }
+})();
 
 
 //B. Super Productivity
