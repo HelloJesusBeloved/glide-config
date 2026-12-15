@@ -2774,106 +2774,223 @@ glide.keymaps.set("normal", "1dd", async ({ tab_id }) => {
 
 //General Keybind Mapping/Re-mapping
 
-// Swap gi and gI. gi focuses the largest editable element. gI returns
-// to the last input. Glide's own biggest-area picker is not exported,
-// so this is the same measurement it uses.
+// gi / gI. Glide's gI hints every "editable", including role=application,
+// then picks the biggest offset box in the top frame only. That shell is
+// usually the whole app, not a text field, and the editor is often in a
+// frame. These mappings look for a real field in every frame and focus it.
 //Source: Grok
 safeDel("normal", "gi");
 safeDel("normal", "gI");
 
-// Glide shows a top-bar notification when hinting finds nothing, and it
-// does that before pick() runs. Check first and log to the repl instead.
-async function pageHasEditableHint(tab_id: number): Promise<boolean> {
-    return await glide.content.execute(() => {
-        const editableInputTypes = new Set([
-            "text", "search", "email", "url", "number", "password", "date", "tel",
-        ]);
+// Runs in the page. "watch" remembers the last real text field. "largest"
+// and "last" report a score. "focus-largest" / "focus-last" place the caret.
+function textFieldAction(mode: string): number | boolean | null {
+    const textTypes = new Set([
+        "", "text", "search", "email", "url", "number", "password", "tel",
+    ]);
 
-        const isEditable = (element: Element): boolean => {
-            const nodeName = element.nodeName.toUpperCase();
-            if (nodeName === "INPUT" || nodeName === "HTML:INPUT") {
-                const input = element as HTMLInputElement;
-                if (input.disabled || input.readOnly) return false;
-                return input.type === undefined || editableInputTypes.has(input.type);
+    const isTextField = (element: Element): element is HTMLElement => {
+        const node = element as HTMLElement;
+        if (node.nodeType !== 1) return false;
+        const field = node as HTMLInputElement;
+        if (field.disabled || field.readOnly) return false;
+        const name = node.nodeName.toUpperCase();
+        if (name === "TEXTAREA") return true;
+        if (name === "INPUT" || name === "HTML:INPUT") {
+            return textTypes.has((field.type || "text").toLowerCase());
+        }
+        if ("isContentEditable" in node && node.isContentEditable) return true;
+        const role = node.getAttribute("role");
+        return role === "textbox" || role === "searchbox";
+    };
+
+    // A wrapping role=textbox that only holds an input should lose to that input.
+    const isLeafField = (element: HTMLElement): boolean => {
+        if (!isTextField(element)) return false;
+        const name = element.nodeName.toUpperCase();
+        if (name === "INPUT" || name === "TEXTAREA") return true;
+        if ("isContentEditable" in element && element.isContentEditable) return true;
+        return element.querySelector(
+            "input, textarea, [contenteditable='true'], [contenteditable='plaintext-only']",
+        ) == null;
+    };
+
+    const visibleArea = (element: HTMLElement): number => {
+        if (typeof element.checkVisibility === "function" && !element.checkVisibility({
+            contentVisibilityAuto: true,
+            opacityProperty: true,
+            visibilityProperty: true,
+            checkOpacity: true,
+            checkVisibilityCSS: true,
+        })) return 0;
+        const rect = element.getBoundingClientRect();
+        const width = Math.min(rect.right, window.innerWidth) - Math.max(rect.left, 0);
+        const height = Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0);
+        if (width <= 1 || height <= 1) return 0;
+        return width * height;
+    };
+
+    const walk = (root: ParentNode, visit: (element: HTMLElement) => void) => {
+        for (const node of root.querySelectorAll("*")) {
+            const element = node as HTMLElement;
+            visit(element);
+            if (element.shadowRoot) walk(element.shadowRoot, visit);
+        }
+    };
+
+    const biggest = (): HTMLElement | null => {
+        let best: HTMLElement | null = null;
+        let bestArea = 0;
+        walk(document, element => {
+            if (!isLeafField(element)) return;
+            const area = visibleArea(element);
+            if (area > bestArea) {
+                best = element;
+                bestArea = area;
             }
-            if ((element as HTMLInputElement).readOnly === true) return false;
-            if (nodeName === "SELECT" || nodeName === "TEXTAREA" || nodeName === "OBJECT") {
-                return true;
-            }
-            if ((element as HTMLElement).contentEditable?.toUpperCase() === "TRUE") return true;
-            const role = element.getAttribute("role");
-            return role === "application" || role === "textbox";
-        };
+        });
+        return best;
+    };
 
-        const isVisible = (element: HTMLElement): boolean => {
-            if (typeof element.checkVisibility === "function" && !element.checkVisibility({
-                contentVisibilityAuto: true,
-                opacityProperty: true,
-                visibilityProperty: true,
-            })) return false;
-            const rect = element.getBoundingClientRect();
-            if (rect.width === 0 && rect.height === 0) return false;
-            if (rect.bottom <= 0 || rect.top >= window.innerHeight) return false;
-            if (rect.left >= window.innerWidth) return false;
-            return true;
-        };
+    const page = window as Window & {
+        __glideLastTextWatch?: boolean;
+        __glideLastText?: { element: HTMLElement; stamp: number };
+    };
+    if (!page.__glideLastTextWatch) {
+        page.__glideLastTextWatch = true;
+        document.addEventListener("focusin", event => {
+            const target = event.target as Element | null;
+            if (!target || !isTextField(target)) return;
+            page.__glideLastText = { element: target, stamp: Date.now() };
+        }, true);
+    }
 
-        const walk = (root: ParentNode): boolean => {
-            for (const node of root.querySelectorAll("*")) {
-                const element = node as HTMLElement;
-                if (isEditable(element) && isVisible(element)) return true;
-                if (element.shadowRoot && walk(element.shadowRoot)) return true;
-            }
-            return false;
-        };
+    const saved = () => {
+        const last = page.__glideLastText;
+        if (!last || !last.element.isConnected || !isTextField(last.element)) return null;
+        return last;
+    };
 
-        return walk(document);
-    }, { tab_id });
+    const activate = (element: HTMLElement) => {
+        element.scrollIntoView({ block: "nearest", inline: "nearest" });
+        element.focus();
+        element.click();
+    };
+
+    if (mode === "watch") return true;
+    if (mode === "largest") {
+        const element = biggest();
+        return element ? visibleArea(element) : null;
+    }
+    if (mode === "focus-largest") {
+        const element = biggest();
+        if (!element) return false;
+        activate(element);
+        return true;
+    }
+    if (mode === "last") return saved()?.stamp ?? null;
+    if (mode === "focus-last") {
+        const last = saved();
+        if (!last) return false;
+        activate(last.element);
+        return true;
+    }
+    return null;
 }
 
-glide.keymaps.set("normal", "gi", async ({ tab_id }) => {
-    let found = false;
+async function textFieldFrames(
+    tabId: number,
+    mode: string,
+    frameId?: number,
+): Promise<Array<{ frameId: number; result?: number | boolean | null }>> {
+    const target = frameId == null
+        ? { tabId, allFrames: true as const }
+        : { tabId, frameIds: [frameId] };
+    const results = await browser.scripting.executeScript({
+        target,
+        func: textFieldAction,
+        args: [mode],
+    });
+    return results.map(result => ({
+        frameId: result.frameId ?? 0,
+        result: result.result as number | boolean | null | undefined,
+    }));
+}
+
+async function watchTextFields(tabId: number): Promise<void> {
     try {
-        found = await pageHasEditableHint(tab_id);
+        await textFieldFrames(tabId, "watch");
+    } catch {
+        // Restricted pages have no script access.
+    }
+}
+
+async function focusLargestTextField(tabId: number): Promise<boolean> {
+    const frames = await textFieldFrames(tabId, "largest");
+    let winner: { frameId: number; area: number } | null = null;
+    for (const frame of frames) {
+        const area = typeof frame.result === "number" ? frame.result : 0;
+        if (area > 0 && (!winner || area > winner.area)) {
+            winner = { frameId: frame.frameId, area };
+        }
+    }
+    if (!winner) return false;
+    const focused = await textFieldFrames(tabId, "focus-largest", winner.frameId);
+    return focused.some(frame => frame.result === true);
+}
+
+async function focusLastTextField(tabId: number): Promise<boolean> {
+    const frames = await textFieldFrames(tabId, "last");
+    let winner: { frameId: number; stamp: number } | null = null;
+    for (const frame of frames) {
+        const stamp = typeof frame.result === "number" ? frame.result : 0;
+        if (stamp > 0 && (!winner || stamp > winner.stamp)) {
+            winner = { frameId: frame.frameId, stamp };
+        }
+    }
+    if (!winner) return focusLargestTextField(tabId);
+    const focused = await textFieldFrames(tabId, "focus-last", winner.frameId);
+    if (focused.some(frame => frame.result === true)) return true;
+    return focusLargestTextField(tabId);
+}
+
+glide.autocmds.create("UrlEnter", /./, ({ tab_id }) => {
+    void watchTextFields(tab_id);
+});
+void browser.tabs.query({}).then(tabs => {
+    for (const tab of tabs) {
+        if (tab.id != null) void watchTextFields(tab.id);
+    }
+}).catch(() => {});
+
+glide.keymaps.set("normal", "gi", async ({ tab_id }) => {
+    try {
+        if (!await focusLargestTextField(tab_id)) {
+            console.log("No hints found");
+            return;
+        }
+        await glide.excmds.execute("mode_change insert");
     } catch (error) {
         console.error("[gi]", error);
-        return;
-    }
-    if (!found) {
         console.log("No hints found");
-        return;
     }
-
-    glide.hints.show({
-        auto_activate: true,
-        editable: true,
-        pick: async ({ hints, content }) => {
-            if (!hints.length) return [];
-
-            const areas = await content.map(
-                (element) => element.offsetWidth * element.offsetHeight,
-            );
-            let biggest = hints[0];
-            let biggestArea = areas[0] ?? -1;
-
-            for (let i = 1; i < hints.length; i++) {
-                const area = areas[i] ?? -1;
-                const hint = hints[i];
-                if (hint && area > biggestArea) {
-                    biggest = hint;
-                    biggestArea = area;
-                }
-            }
-
-            return biggest ? [biggest] : [];
-        },
-    });
 }, {
-    description: "Focus the largest editable element",
+    description: "Focus the largest text field",
 });
 
-glide.keymaps.set("normal", "gI", "focusinput last", {
-    description: "Focus the last input",
+glide.keymaps.set("normal", "gI", async ({ tab_id }) => {
+    try {
+        if (!await focusLastTextField(tab_id)) {
+            console.log("No hints found");
+            return;
+        }
+        await glide.excmds.execute("mode_change insert");
+    } catch (error) {
+        console.error("[gI]", error);
+        console.log("No hints found");
+    }
+}, {
+    description: "Focus the last text field",
 });
 
 // gr goes to the registrable domain. gU keeps the full host

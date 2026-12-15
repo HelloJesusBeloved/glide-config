@@ -521,8 +521,8 @@ bind prefix, so that key has no jump chord.
 | `1dn` | Insert the date and your name. In Excel, types into the selected cell | [L2757](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2757) |
 | `1di` | Insert `M/D/YYYY` and your initials, like `12/8/2026-TB` | [L2762](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2762) |
 | `1dd` | Insert the date as `mm/dd/yyyy` | [L2767](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2767) |
-| `gi` | Focus the largest editable element | [L2410](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2410) |
-| `gI` | Focus the last input | [L2451](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2451) |
+| `gi` | Focus the largest text field, including an editor inside a frame | (updated) |
+| `gI` | Focus the last text field, or the largest if there isn't one | (updated) |
 | `gr` | Go to the registrable domain (`apps.apple.com` becomes `apple.com`) | [L2934](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2934) |
 
 </details>
