@@ -5048,10 +5048,9 @@ async function textSnippetPicker(
     }
 }
 
-// Delete one entry, then reopen the menu with the refreshed list.
-// Uses the same commandline.show pattern as the other pickers so Tab/arrows
-// and Enter work normally. Escape / unfocus exits without reopening.
-async function textSnippetDeletePicker(tab_id: number): Promise<void> {
+// Delete one entry, then reopen on the neighbor. The snippet below slides
+// into the deleted slot. If that row was the last one, land on the one above.
+async function textSnippetDeletePicker(tab_id: number, row = 0): Promise<void> {
     const items = await textSnippetList();
     if (!items.length) {
         await glide.commandline.show({
@@ -5066,13 +5065,8 @@ async function textSnippetDeletePicker(tab_id: number): Promise<void> {
         return;
     }
 
-    let selected = false;
-    const onExit = () => {
-        glide.autocmds.remove("CommandLineExit", onExit);
-        if (!selected) {
-            void glide.excmds.execute("mode_change normal").catch(() => {});
-        }
-    };
+    const chosen = { current: false };
+    const onExit = textSnippetMenuExit(chosen);
     glide.autocmds.create("CommandLineExit", onExit);
 
     try {
@@ -5087,7 +5081,7 @@ async function textSnippetDeletePicker(tab_id: number): Promise<void> {
                         return textSnippetMatches(text, index, input);
                     },
                     execute() {
-                        selected = true;
+                        chosen.current = true;
                         void (async () => {
                             await textSnippetChange(entries => {
                                 if (index >= entries.length) return null;
@@ -5095,8 +5089,10 @@ async function textSnippetDeletePicker(tab_id: number): Promise<void> {
                                 next.splice(index, 1);
                                 return next;
                             });
+                            const remaining = (await textSnippetList()).length;
+                            const landed = remaining === 0 ? 0 : Math.min(index, remaining - 1);
                             setTimeout(() => {
-                                void textSnippetDeletePicker(tab_id).catch(err =>
+                                void textSnippetDeletePicker(tab_id, landed).catch(err =>
                                     console.error("[text snippets]", err));
                             }, 0);
                         })().catch(err => console.error("[text snippets]", err));
@@ -5104,6 +5100,7 @@ async function textSnippetDeletePicker(tab_id: number): Promise<void> {
                 };
             }),
         });
+        await textSnippetFocusRow(Math.min(Math.max(row, 0), items.length - 1));
     } catch (error) {
         glide.autocmds.remove("CommandLineExit", onExit);
         throw error;

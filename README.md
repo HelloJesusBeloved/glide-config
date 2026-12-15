@@ -155,7 +155,8 @@ half-written replies. An `m`-prefixed family of mappings saves text to a JSON fi
 profile — deliberately outside the Git-backed config directory, and never sent anywhere. `Ctrl+m`
 saves a selection, `myy` saves the current line, and `mdd` saves and deletes it. `Ctrl+,` pastes the
 newest entry, with the second and third a modifier away. `moc` opens the menu to copy an entry, `mop`
-pastes one, `mod` deletes entries one at a time while keeping the menu open until `Escape`, and `moo`
+pastes one, `mod` deletes entries one at a time while keeping the menu open until `Escape` (the
+highlight stays on the snippet below, or the one above if you deleted the last), and `moo`
 opens the selected entry in a new tab. `mom` moves one: pick the snippet, then pick the row it
 should take. The highlight stays on that row. That row and the ones above it shift up, unless
 you pick the top row, which shifts that row and everything below it down. The menu stays open
@@ -559,7 +560,7 @@ internally, but you never type it.
 | `<C-A-lt>` | Paste the third-newest entry | [L3958](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L3958) |
 | `moc` | normal / insert | Open the stash menu and copy the selected entry | (updated) |
 | `mop` | normal / insert | Open the stash menu and paste the selected entry (URL-bar fallback on restricted pages) | (updated) |
-| `mod` | normal / insert | Delete one selected entry; keep the refreshed menu open until Escape | (updated) |
+| `mod` | normal / insert | Delete one entry; the menu stays open on the snippet below, or above if it was last | (updated) |
 | `moo` | normal / insert | Open the selected entry in a new tab (browser resolves URL / search) | (updated) |
 | `mom` | normal | Move a snippet onto another row. The menu stays open and the highlight stays on that row | (updated) |
 | `mdm` | normal | Delete the newest entry | [L3965](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L3965) |
