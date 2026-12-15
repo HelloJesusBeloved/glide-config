@@ -2669,32 +2669,58 @@ async function focusedFieldIsEditable(tab_id: number): Promise<boolean> {
     }, { tab_id });
 }
 
-// A selected Excel cell is not an input. Typing still enters the cell.
-async function excelCellIsSelected(tab_id: number): Promise<boolean> {
-    let url = "";
-    try {
-        url = (await browser.tabs.get(tab_id)).url ?? "";
-    } catch {
-        return false;
-    }
+// A selected Excel cell is not an input. The grid usually lives in a
+// frame, so the top document has no text field and no formula bar.
+function urlIsExcel(url: string): boolean {
     let host = "";
+    let path = "";
     try {
-        host = new URL(url).hostname.toLowerCase();
+        const parsed = new URL(url);
+        host = parsed.hostname.toLowerCase();
+        path = (parsed.pathname + parsed.search).toLowerCase();
     } catch {
         return false;
     }
-    const onExcel = host === "excel.office.com"
+    if (
+        host === "excel.office.com"
+        || host === "excel.cloud.microsoft"
+        || host.startsWith("excel.")
         || host.endsWith(".officeapps.live.com")
-        || (host.endsWith(".sharepoint.com") && url.includes("/:x:/"));
-    if (!onExcel) return false;
-    try {
-        return await glide.content.execute(() => {
-            return document.querySelector(
-                '#FormulaBar, [id*="FormulaBar"], [class*="formulaBar"], [role="grid"]',
-            ) != null;
-        }, { tab_id });
-    } catch {
+    ) {
         return true;
+    }
+    if (host.endsWith(".sharepoint.com") || host.endsWith(".sharepoint-df.com")) {
+        return path.includes("/:x:/")
+            || path.includes("doc.aspx")
+            || path.includes(".xlsx")
+            || path.includes(".xls");
+    }
+    return false;
+}
+
+async function excelCellIsSelected(tab_id: number): Promise<boolean> {
+    const urls: string[] = [];
+    try {
+        urls.push(glide.ctx.url.href);
+    } catch {
+        // The mapping's tab may not be the active one.
+    }
+    try {
+        const url = (await browser.tabs.get(tab_id)).url;
+        if (url) urls.push(url);
+    } catch {
+        // tabs.get is unavailable.
+    }
+    if (urls.some(urlIsExcel)) return true;
+
+    try {
+        const frames = await browser.scripting.executeScript({
+            target: { tabId: tab_id, allFrames: true },
+            func: () => location.href,
+        });
+        return frames.some(frame => typeof frame.result === "string" && urlIsExcel(frame.result));
+    } catch {
+        return false;
     }
 }
 
