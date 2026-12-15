@@ -5066,7 +5066,6 @@ async function textSnippetDeletePicker(tab_id: number): Promise<void> {
         return;
     }
 
-    const focusIndex = Math.min(Math.max(focus, 0), items.length - 1);
     let selected = false;
     const onExit = () => {
         glide.autocmds.remove("CommandLineExit", onExit);
@@ -5137,54 +5136,71 @@ function textSnippetOption(text: string, index: number, execute: () => void) {
 }
 
 // The command line always opens on the first row. Step down to the row
-// the user was already on.
-async function textSnippetFocusRow(index: number): Promise<void> {
-    for (let step = 0; step < index; step++) {
-        await glide.excmds.execute("commandline_focus_next");
+// the user was already on. A failed step stays in the console.
+async function textSnippetFocusRow(row: number): Promise<void> {
+    const steps = row > 0 ? row : 0;
+    for (let step = 0; step < steps; step++) {
+        if (!glide.commandline.is_active()) return;
+        try {
+            await glide.excmds.execute("commandline_focus_next");
+        } catch (error) {
+            console.error("[text snippets]", error);
+            return;
+        }
     }
+}
+
+// close() runs CommandLineExit before the option's execute(), so a flag set
+// inside execute is still false during onExit. Wait a microtask, by which
+// time execute has set the flag, and only then leave the menu.
+function textSnippetMenuExit(chosen: { current: boolean }): () => void {
+    const onExit = () => {
+        glide.autocmds.remove("CommandLineExit", onExit);
+        queueMicrotask(() => {
+            if (!chosen.current) {
+                void glide.excmds.execute("mode_change normal").catch(() => {});
+            }
+        });
+    };
+    return onExit;
 }
 
 async function textSnippetMoveDestination(from: number, moving: string): Promise<void> {
     const items = await textSnippetList();
     if (items[from] !== moving) return;
 
-    let selected = false;
-    const onExit = () => {
-        glide.autocmds.remove("CommandLineExit", onExit);
-        if (!selected) {
-            void glide.excmds.execute("mode_change normal").catch(() => {});
-        }
-    };
+    const chosen = { current: false };
+    const onExit = textSnippetMenuExit(chosen);
     glide.autocmds.create("CommandLineExit", onExit);
 
     try {
         await glide.commandline.show({
             title: "Move it to this position",
             options: items.map((text, index) => textSnippetOption(text, index, () => {
-                selected = true;
+                chosen.current = true;
                 void (async () => {
-                    let focus = from;
+                    let landed = from;
                     await textSnippetChange(entries => {
                         if (entries[from] !== moving) return null;
                         const next = textSnippetPlace(entries, from, index);
-                        if (next) focus = index;
+                        if (next) landed = index;
                         return next;
                     });
                     setTimeout(() => {
-                        void textSnippetMovePicker(focus).catch(error =>
+                        void textSnippetMovePicker(landed).catch(error =>
                             console.error("[text snippets]", error));
                     }, 0);
                 })().catch(error => console.error("[text snippets]", error));
             })),
         });
-        await textSnippetFocusRow(from).catch(error => console.error("[text snippets]", error));
+        await textSnippetFocusRow(from);
     } catch (error) {
         glide.autocmds.remove("CommandLineExit", onExit);
         throw error;
     }
 }
 
-async function textSnippetMovePicker(focus = 0): Promise<void> {
+async function textSnippetMovePicker(row = 0): Promise<void> {
     const items = await textSnippetList();
     if (!items.length) {
         await glide.commandline.show({
@@ -5199,27 +5215,22 @@ async function textSnippetMovePicker(focus = 0): Promise<void> {
         return;
     }
 
-    let selected = false;
-    const onExit = () => {
-        glide.autocmds.remove("CommandLineExit", onExit);
-        if (!selected) {
-            void glide.excmds.execute("mode_change normal").catch(() => {});
-        }
-    };
+    const chosen = { current: false };
+    const onExit = textSnippetMenuExit(chosen);
     glide.autocmds.create("CommandLineExit", onExit);
 
     try {
         await glide.commandline.show({
             title: "Move which saved text?",
             options: items.map((text, index) => textSnippetOption(text, index, () => {
-                selected = true;
+                chosen.current = true;
                 setTimeout(() => {
                     void textSnippetMoveDestination(index, text).catch(error =>
                         console.error("[text snippets]", error));
                 }, 0);
             })),
         });
-        await textSnippetFocusRow(focusIndex).catch(error => console.error("[text snippets]", error));
+        await textSnippetFocusRow(Math.min(Math.max(row, 0), items.length - 1));
     } catch (error) {
         glide.autocmds.remove("CommandLineExit", onExit);
         throw error;
