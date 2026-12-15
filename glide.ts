@@ -4830,6 +4830,7 @@ const textSnippetPasteKey = `${textSnippetPrefix}op`;
 const textSnippetCopyKey = `${textSnippetPrefix}oc`;
 const textSnippetDeleteKey = `${textSnippetPrefix}od`;
 const textSnippetNewTabKey = `${textSnippetPrefix}oo`;
+const textSnippetMoveKey = `${textSnippetPrefix}om`;
 const textSnippetYankLineKey = `${textSnippetPrefix}yy`;
 const textSnippetDeleteLineKey = `${textSnippetPrefix}dd`;
 
@@ -5109,6 +5110,105 @@ async function textSnippetDeletePicker(tab_id: number): Promise<void> {
     }
 }
 
+// Land on the clicked row. `to` is that row's index before the move.
+// Removing an earlier row first makes splicing back at `to` the old slot:
+// the clicked row and the rows above it shift up. A move onto the top row
+// shifts that row and everything below it down.
+function textSnippetPlace(items: string[], from: number, to: number): string[] | null {
+    if (from === to || from < 0 || to < 0 || from >= items.length || to >= items.length) return null;
+    const next = items.slice();
+    const [item] = next.splice(from, 1);
+    if (item === undefined) return null;
+    next.splice(to, 0, item);
+    return next;
+}
+
+function textSnippetOption(text: string, index: number, execute: () => void) {
+    const preview = text.replace(/\s+/g, " ").slice(0, 90);
+    return {
+        label: `${index + 1}. ${preview}${text.length > 90 ? "…" : ""}`,
+        description: `${text.length} characters`,
+        matches({ input }: { input: string }) {
+            return textSnippetMatches(text, index, input);
+        },
+        execute,
+    };
+}
+
+async function textSnippetMoveDestination(from: number, moving: string): Promise<void> {
+    const items = await textSnippetList();
+    if (items[from] !== moving) return;
+
+    let selected = false;
+    const onExit = () => {
+        glide.autocmds.remove("CommandLineExit", onExit);
+        if (!selected) {
+            void glide.excmds.execute("mode_change normal").catch(() => {});
+        }
+    };
+    glide.autocmds.create("CommandLineExit", onExit);
+
+    try {
+        await glide.commandline.show({
+            title: "Move it to this position",
+            options: items.map((text, index) => textSnippetOption(text, index, () => {
+                selected = true;
+                void (async () => {
+                    await textSnippetChange(entries => {
+                        if (entries[from] !== moving) return null;
+                        return textSnippetPlace(entries, from, index);
+                    });
+                    await glide.excmds.execute("mode_change normal");
+                })().catch(error => console.error("[text snippets]", error));
+            })),
+        });
+    } catch (error) {
+        glide.autocmds.remove("CommandLineExit", onExit);
+        throw error;
+    }
+}
+
+async function textSnippetMovePicker(): Promise<void> {
+    const items = await textSnippetList();
+    if (!items.length) {
+        await glide.commandline.show({
+            title: "Move saved text",
+            options: [{
+                label: "No saved text snippets",
+                description: "Press Escape to close",
+                matches: () => true,
+                execute() {},
+            }],
+        });
+        return;
+    }
+
+    let selected = false;
+    const onExit = () => {
+        glide.autocmds.remove("CommandLineExit", onExit);
+        if (!selected) {
+            void glide.excmds.execute("mode_change normal").catch(() => {});
+        }
+    };
+    glide.autocmds.create("CommandLineExit", onExit);
+
+    try {
+        await glide.commandline.show({
+            title: "Move which saved text?",
+            options: items.map((text, index) => textSnippetOption(text, index, () => {
+                selected = true;
+                setTimeout(() => {
+                    void textSnippetMoveDestination(index, text).catch(error =>
+                        console.error("[text snippets]", error));
+                }, 0);
+            })),
+        });
+    } catch (error) {
+        glide.autocmds.remove("CommandLineExit", onExit);
+        throw error;
+    }
+}
+
 glide.keymaps.set(["normal", "insert", "visual"], textSnippetSaveKey, async ({ tab_id }) => {
     if ((await glide.tabs.active()).id !== tab_id) return;
     const selected = await textSnippetSelection(tab_id);
@@ -5187,6 +5287,9 @@ glide.keymaps.set("normal", textSnippetDeleteKey, async ({ tab_id }) => {
 glide.keymaps.set("normal", textSnippetNewTabKey, async ({ tab_id }) => {
     await textSnippetPicker(tab_id, "open", "normal");
 }, { description: "Open saved text in a new tab" });
+glide.keymaps.set("normal", textSnippetMoveKey, async () => {
+    await textSnippetMovePicker();
+}, { description: "Move a saved snippet to another position" });
 
 //Background Processes
 
