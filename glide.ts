@@ -3836,6 +3836,30 @@ const OUTLOOK_NORMAL_KEYS = [
     "<S-@>",
 ] as const;
 
+// Keys Outlook should receive unchanged. Everywhere else, Glide keeps them.
+// skip_mappings sends the key to the page without running this mapping again.
+// restore() puts the old mapping back when you leave Outlook.
+// Insert-mode <C-i> is still jumplist_forward. The <leader>i remap only
+// removed the normal-mode mapping.
+const OUTLOOK_PASSTHROUGH = [
+    {
+        mode: "insert" as const,
+        key: "<C-i>",
+        description: "Pass Ctrl+I through to Outlook",
+        restore: () => {
+            glide.keymaps.set("insert", "<C-i>", "jumplist_forward");
+        },
+    },
+    {
+        mode: "insert" as const,
+        key: "<C-b>",
+        description: "Pass Ctrl+B through to Outlook",
+        restore: () => {
+            safeDel("insert", "<C-b>");
+        },
+    },
+];
+
 let outlookKeymapsActive = false;
 
 glide.autocmds.create("UrlEnter", /./, ({ url }) => {
@@ -3853,6 +3877,9 @@ glide.autocmds.create("UrlEnter", /./, ({ url }) => {
             outlookKeymapsActive = false;
             for (const lhs of OUTLOOK_NORMAL_KEYS) {
                 safeDel("normal", lhs);
+            }
+            for (const binding of OUTLOOK_PASSTHROUGH) {
+                binding.restore();
             }
         }
         return;
@@ -3937,6 +3964,15 @@ glide.autocmds.create("UrlEnter", /./, ({ url }) => {
     }, {
         description: "Clear two Outlook categories from email",
     });
+
+    // c. Pass these keys straight through. Add more in OUTLOOK_PASSTHROUGH.
+    for (const binding of OUTLOOK_PASSTHROUGH) {
+        glide.keymaps.set(binding.mode, binding.key, async () => {
+            await glide.keys.send(binding.key, { skip_mappings: true });
+        }, {
+            description: binding.description,
+        });
+    }
 });
 
 
