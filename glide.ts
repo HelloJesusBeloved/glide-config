@@ -2609,12 +2609,22 @@ glide.keymaps.set("normal", "e", ({ tab_id }) =>
 );
 
 
-//12. 1d - Insert the date and your name into the focused text field
+//12. 1dt / 1de - Insert a date stamp into the focused text field
 //Source: Grok
 //
+// 1dt is the long stamp. 1de is M/D/YYYY plus the initials of the first
+// two words of glide.g.my_name, like 12/8/2026-TB.
 // "type" inserts the stamp at the caret. "paste" copies it and presses
 // Ctrl+V, which can open Firefox's one-item Paste menu on sites like Outlook.
+// Other sites still require a focused text field. Excel's selected cell is
+// not one, so there the stamp is typed into the cell instead.
 const dateStampDelivery: "type" | "paste" = "type";
+
+function requireMyName(): string {
+    const name = glide.g.my_name?.trim();
+    if (!name) throw new Error("Set glide.g.my_name in local.ts.");
+    return name;
+}
 
 function dateAndNameStamp(): string {
     const now = new Date();
@@ -2630,9 +2640,22 @@ function dateAndNameStamp(): string {
         second: "2-digit",
         hour12: true,
     }).replace(/[\u202f\u00a0]/g, " ");
-    const name = glide.g.my_name?.trim();
-    if (!name) throw new Error("Set glide.g.my_name in local.ts.");
-    return `${date} ${time}\n${name} - `;
+    return `${date} ${time}\n${requireMyName()} - `;
+}
+
+function shortDateStamp(): string {
+    const words = requireMyName().split(/\s+/);
+    const first = words[0]?.[0];
+    const second = words[1]?.[0];
+    if (!first || !second) {
+        throw new Error("glide.g.my_name needs a first and last name.");
+    }
+    const date = new Date().toLocaleDateString("en-US", {
+        year: "numeric",
+        month: "numeric",
+        day: "numeric",
+    });
+    return `${date}-${(first + second).toUpperCase()}`;
 }
 
 async function focusedFieldIsEditable(tab_id: number): Promise<boolean> {
@@ -2646,22 +2669,66 @@ async function focusedFieldIsEditable(tab_id: number): Promise<boolean> {
     }, { tab_id });
 }
 
-safeDel("normal", "1d");
-glide.keymaps.set("normal", "1d", async ({ tab_id }) => {
-    const stamp = dateAndNameStamp();
-    if (!(await focusedFieldIsEditable(tab_id))) {
-        throw new Error("No text field is focused.");
+// A selected Excel cell is not an input. Typing still enters the cell.
+async function excelCellIsSelected(tab_id: number): Promise<boolean> {
+    let url = "";
+    try {
+        url = (await browser.tabs.get(tab_id)).url ?? "";
+    } catch {
+        return false;
     }
-    if (dateStampDelivery === "paste") {
-        await navigator.clipboard.writeText(stamp);
+    let host = "";
+    try {
+        host = new URL(url).hostname.toLowerCase();
+    } catch {
+        return false;
+    }
+    const onExcel = host === "excel.office.com"
+        || host.endsWith(".officeapps.live.com")
+        || (host.endsWith(".sharepoint.com") && url.includes("/:x:/"));
+    if (!onExcel) return false;
+    try {
+        return await glide.content.execute(() => {
+            return document.querySelector(
+                '#FormulaBar, [id*="FormulaBar"], [class*="formulaBar"], [role="grid"]',
+            ) != null;
+        }, { tab_id });
+    } catch {
+        return true;
+    }
+}
+
+async function insertDateStamp(tab_id: number, stamp: string): Promise<void> {
+    if (await focusedFieldIsEditable(tab_id)) {
+        if (dateStampDelivery === "paste") {
+            await navigator.clipboard.writeText(stamp);
+            await glide.excmds.execute("mode_change insert");
+            await glide.keys.send("<C-v>", { skip_mappings: true });
+            return;
+        }
+        await insertText(tab_id, stamp);
         await glide.excmds.execute("mode_change insert");
-        await glide.keys.send("<C-v>", { skip_mappings: true });
         return;
     }
-    await insertText(tab_id, stamp);
-    await glide.excmds.execute("mode_change insert");
+    if (await excelCellIsSelected(tab_id)) {
+        await glide.excmds.execute("mode_change insert");
+        // Alt+Enter keeps a second line inside the cell.
+        await glide.keys.send(stamp.split("\n").join("<A-Enter>"), { skip_mappings: true });
+        return;
+    }
+    throw new Error("No text field is focused.");
+}
+
+safeDel("normal", "1d");
+glide.keymaps.set("normal", "1dt", async ({ tab_id }) => {
+    await insertDateStamp(tab_id, dateAndNameStamp());
 }, {
     description: "Insert the date and your name",
+});
+glide.keymaps.set("normal", "1de", async ({ tab_id }) => {
+    await insertDateStamp(tab_id, shortDateStamp());
+}, {
+    description: "Insert the short date and your initials",
 });
 
 

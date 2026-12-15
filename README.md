@@ -514,7 +514,8 @@ bind prefix, so that key has no jump chord.
 | `~` | Search selected text with DuckDuckGo | [L562](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L562) |
 | `` ` `` | Search the *meaning* of selected text with DuckDuckGo | [L584](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L584) |
 | `2n` | Search full, first and last name sequentially in a text field | [L1840](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L1840) |
-| `1d` | Insert the date and your name into the focused text field | [L2332](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2332) |
+| `1dt` | Insert the date and your name. In Excel, types into the selected cell | [L2723](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2723) |
+| `1de` | Insert `M/D/YYYY` and your initials, like `12/8/2026-TB` | [L2728](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2728) |
 | `gi` | Focus the largest editable element | [L2410](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2410) |
 | `gI` | Focus the last input | [L2451](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2451) |
 
