@@ -519,6 +519,7 @@ bind prefix, so that key has no jump chord.
 | `1dd` | Insert the date as `mm/dd/yyyy` | [L2767](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2767) |
 | `gi` | Focus the largest editable element | [L2410](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2410) |
 | `gI` | Focus the last input | [L2451](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2451) |
+| `gr` | Go to the registrable domain (`apps.apple.com` becomes `apple.com`) | [L2934](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2934) |
 
 </details>
 

@@ -2876,6 +2876,79 @@ glide.keymaps.set("normal", "gI", "focusinput last", {
     description: "Focus the last input",
 });
 
+// gr goes to the registrable domain. gU keeps the full host
+// (apps.apple.com stays apps.apple.com). gr drops the subdomain
+// (apps.apple.com becomes apple.com). Multi-part suffixes such as
+// co.uk are kept, so shop.example.co.uk becomes example.co.uk.
+const registrableSuffixes = [
+    "ac.uk", "co.id", "co.il", "co.in", "co.jp", "co.kr", "co.nz",
+    "co.uk", "co.za", "com.ar", "com.au", "com.br", "com.cn", "com.hk",
+    "com.mx", "com.sg", "com.tr", "com.tw", "gov.uk", "net.au", "org.au",
+    "org.uk",
+].sort((a, b) => b.split(".").length - a.split(".").length);
+
+function registrableHost(hostname: string): string | null {
+    const host = hostname.toLowerCase().replace(/\.$/, "");
+    if (!host) return null;
+    if (host === "localhost" || host.includes(":") || /^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
+        return host;
+    }
+    const labels = host.split(".").filter(Boolean);
+    if (labels.length < 2) return host;
+    let suffixLen = 1;
+    for (const suffix of registrableSuffixes) {
+        const parts = suffix.split(".");
+        if (labels.length > parts.length && host.endsWith("." + suffix)) {
+            suffixLen = parts.length;
+            break;
+        }
+    }
+    return labels.slice(-(suffixLen + 1)).join(".");
+}
+
+function registrableRoot(url: string): string | null {
+    try {
+        const parsed = new URL(url);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+        const host = registrableHost(parsed.hostname);
+        if (!host) return null;
+        if (
+            parsed.hostname.toLowerCase() === host
+            && (parsed.pathname === "/" || parsed.pathname === "")
+            && !parsed.search
+            && !parsed.hash
+        ) {
+            return null;
+        }
+        parsed.hostname = host;
+        parsed.pathname = "/";
+        parsed.search = "";
+        parsed.hash = "";
+        return parsed.toString();
+    } catch {
+        return null;
+    }
+}
+
+safeDel("normal", "gr");
+glide.keymaps.set("normal", "gr", async ({ tab_id }) => {
+    let url = "";
+    try {
+        url = (await browser.tabs.get(tab_id)).url ?? "";
+    } catch {
+        try {
+            url = glide.ctx.url.href;
+        } catch {
+            return;
+        }
+    }
+    const next = registrableRoot(url);
+    if (!next) return;
+    await browser.tabs.update(tab_id, { url: next });
+}, {
+    description: "Go to the registrable domain",
+});
+
 //Re-map Alt h and l to leader h and leader l
 //Source: pretty much the official docs, since I gave them to ChatGPT and it just replaced what I wanted with what they had as an example
 //1. Remove old Alt h and l mappings
