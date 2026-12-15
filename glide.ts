@@ -2609,11 +2609,12 @@ glide.keymaps.set("normal", "e", ({ tab_id }) =>
 );
 
 
-//12. 1dt / 1de - Insert a date stamp into the focused text field
+//12. 1dn / 1di / 1dd - Insert a date stamp into the focused text field
 //Source: Grok
 //
-// 1dt is the long stamp. 1de is M/D/YYYY plus the initials of the first
-// two words of glide.g.my_name, like 12/8/2026-TB.
+// 1dn is the long stamp. 1di is M/D/YYYY plus the initials of the first
+// two words of glide.g.my_name, like 12/8/2026-TB. 1dd is mm/dd/yyyy.
+// All three go through insertDateStamp, so Excel is included for each.
 // "type" inserts the stamp at the caret. "paste" copies it and presses
 // Ctrl+V, which can open Firefox's one-item Paste menu on sites like Outlook.
 // Other sites still require a focused text field. Excel's selected cell is
@@ -2656,6 +2657,13 @@ function shortDateStamp(): string {
         day: "numeric",
     });
     return `${date}-${(first + second).toUpperCase()}`;
+}
+
+function numericDateStamp(): string {
+    const now = new Date();
+    const month = String(now.getMonth() + 1).padStart(2, "0");
+    const day = String(now.getDate()).padStart(2, "0");
+    return `${month}/${day}/${now.getFullYear()}`;
 }
 
 async function focusedFieldIsEditable(tab_id: number): Promise<boolean> {
@@ -2746,15 +2754,20 @@ async function insertDateStamp(tab_id: number, stamp: string): Promise<void> {
 }
 
 safeDel("normal", "1d");
-glide.keymaps.set("normal", "1dt", async ({ tab_id }) => {
+glide.keymaps.set("normal", "1dn", async ({ tab_id }) => {
     await insertDateStamp(tab_id, dateAndNameStamp());
 }, {
     description: "Insert the date and your name",
 });
-glide.keymaps.set("normal", "1de", async ({ tab_id }) => {
+glide.keymaps.set("normal", "1di", async ({ tab_id }) => {
     await insertDateStamp(tab_id, shortDateStamp());
 }, {
     description: "Insert the short date and your initials",
+});
+glide.keymaps.set("normal", "1dd", async ({ tab_id }) => {
+    await insertDateStamp(tab_id, numericDateStamp());
+}, {
+    description: "Insert the date as mm/dd/yyyy",
 });
 
 
