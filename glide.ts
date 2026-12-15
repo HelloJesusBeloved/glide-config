@@ -5066,6 +5066,7 @@ async function textSnippetDeletePicker(tab_id: number): Promise<void> {
         return;
     }
 
+    const focusIndex = Math.min(Math.max(focus, 0), items.length - 1);
     let selected = false;
     const onExit = () => {
         glide.autocmds.remove("CommandLineExit", onExit);
@@ -5135,6 +5136,14 @@ function textSnippetOption(text: string, index: number, execute: () => void) {
     };
 }
 
+// The command line always opens on the first row. Step down to the row
+// the user was already on.
+async function textSnippetFocusRow(index: number): Promise<void> {
+    for (let step = 0; step < index; step++) {
+        await glide.excmds.execute("commandline_focus_next");
+    }
+}
+
 async function textSnippetMoveDestination(from: number, moving: string): Promise<void> {
     const items = await textSnippetList();
     if (items[from] !== moving) return;
@@ -5154,21 +5163,28 @@ async function textSnippetMoveDestination(from: number, moving: string): Promise
             options: items.map((text, index) => textSnippetOption(text, index, () => {
                 selected = true;
                 void (async () => {
+                    let focus = from;
                     await textSnippetChange(entries => {
                         if (entries[from] !== moving) return null;
-                        return textSnippetPlace(entries, from, index);
+                        const next = textSnippetPlace(entries, from, index);
+                        if (next) focus = index;
+                        return next;
                     });
-                    await glide.excmds.execute("mode_change normal");
+                    setTimeout(() => {
+                        void textSnippetMovePicker(focus).catch(error =>
+                            console.error("[text snippets]", error));
+                    }, 0);
                 })().catch(error => console.error("[text snippets]", error));
             })),
         });
+        await textSnippetFocusRow(from).catch(error => console.error("[text snippets]", error));
     } catch (error) {
         glide.autocmds.remove("CommandLineExit", onExit);
         throw error;
     }
 }
 
-async function textSnippetMovePicker(): Promise<void> {
+async function textSnippetMovePicker(focus = 0): Promise<void> {
     const items = await textSnippetList();
     if (!items.length) {
         await glide.commandline.show({
@@ -5203,6 +5219,7 @@ async function textSnippetMovePicker(): Promise<void> {
                 }, 0);
             })),
         });
+        await textSnippetFocusRow(focusIndex).catch(error => console.error("[text snippets]", error));
     } catch (error) {
         glide.autocmds.remove("CommandLineExit", onExit);
         throw error;
@@ -5289,7 +5306,7 @@ glide.keymaps.set("normal", textSnippetNewTabKey, async ({ tab_id }) => {
 }, { description: "Open saved text in a new tab" });
 glide.keymaps.set("normal", textSnippetMoveKey, async () => {
     await textSnippetMovePicker();
-}, { description: "Move a saved snippet to another position" });
+}, { description: "Move a saved snippet (menu stays open)" });
 
 //Background Processes
 

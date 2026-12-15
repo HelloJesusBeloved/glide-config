@@ -157,8 +157,9 @@ saves a selection, `myy` saves the current line, and `mdd` saves and deletes it.
 newest entry, with the second and third a modifier away. `moc` opens the menu to copy an entry, `mop`
 pastes one, `mod` deletes entries one at a time while keeping the menu open until `Escape`, and `moo`
 opens the selected entry in a new tab. `mom` moves one: pick the snippet, then pick the row it
-should take. That row and the ones above it shift up, unless you pick the top row, which
-shifts that row and everything below it down. These menus work in Normal and Insert mode, including when the
+should take. The highlight stays on that row. That row and the ones above it shift up, unless
+you pick the top row, which shifts that row and everything below it down. The menu stays open
+until `Escape`, the same way `mod` does. These menus work in Normal and Insert mode, including when the
 current page cannot be inspected. When `mop` cannot access an editable page field, it falls back to
 pasting through Firefox's URL bar. `moo` also uses the URL bar, letting Firefox resolve URLs, searches,
 and keyword bookmarks. Typing a number matches that displayed position while text matches remain
@@ -560,7 +561,7 @@ internally, but you never type it.
 | `mop` | normal / insert | Open the stash menu and paste the selected entry (URL-bar fallback on restricted pages) | (updated) |
 | `mod` | normal / insert | Delete one selected entry; keep the refreshed menu open until Escape | (updated) |
 | `moo` | normal / insert | Open the selected entry in a new tab (browser resolves URL / search) | (updated) |
-| `mom` | normal | Move a snippet onto another row. The row and those above it shift up, or the top row shifts everything below it down | (updated) |
+| `mom` | normal | Move a snippet onto another row. The menu stays open and the highlight stays on that row | (updated) |
 | `mdm` | normal | Delete the newest entry | [L3965](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L3965) |
 | `mdac` | normal | Clear the entire stash | [L3975](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L3975) |
 
