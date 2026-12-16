@@ -629,6 +629,11 @@ async function focusScrollableSide(
                         if (element.hasAttribute("data-glide-scroll")) {
                             element.removeAttribute("data-glide-scroll");
                         }
+                        if (element.hasAttribute("data-glide-item")) {
+                            element.removeAttribute("data-glide-item");
+                            element.style.removeProperty("outline");
+                            element.style.removeProperty("outline-offset");
+                        }
                         if (element.shadowRoot) clearMarks(element.shadowRoot);
                     }
                 };
@@ -684,6 +689,43 @@ async function focusScrollableSide(
                         return Math.abs(er.left - br.left) < 48 && er.width < br.width * 2 + 80;
                     });
                     if (!covered) found.push(bar);
+                }
+
+                // The open email is its own stop, to the right of the message
+                // list, even when that list is what currently has the selection.
+                const contentPanes: HTMLElement[] = [];
+                walk(document, element => {
+                    if (hidden(element)) return;
+                    const rect = box(element);
+                    if (rect.width < 220 || rect.height < 160) return;
+                    const role = element.getAttribute("role");
+                    const label = (element.getAttribute("aria-label") || "").toLowerCase();
+                    if (label.includes("list") || label.includes("folder")) return;
+                    const named = label.includes("reading") || label.includes("message") || label.includes("conversation");
+                    if (role === "main" || role === "article" || role === "document" || named) {
+                        contentPanes.push(element);
+                    }
+                });
+                for (let i = contentPanes.length - 1; i >= 0; i--) {
+                    const pane = contentPanes[i];
+                    if (pane && contentPanes.some(other => other !== pane && other.contains(pane))) {
+                        contentPanes.splice(i, 1);
+                    }
+                }
+                for (const pane of contentPanes) {
+                    if (!pane || found.includes(pane)) continue;
+                    const pr = box(pane);
+                    const columns = found.filter(element => {
+                        const er = box(element);
+                        return er.left >= pr.left - 4 && er.right <= pr.right + 4 && er.width < pr.width * 0.8;
+                    });
+                    if (columns.length >= 2) continue;
+                    const covered = found.some(element => {
+                        const er = box(element);
+                        const same = Math.abs(er.left - pr.left) < 48 && Math.abs(er.width - pr.width) < 80;
+                        return same && (element.contains(pane) || pane.contains(element));
+                    });
+                    if (!covered) found.push(pane);
                 }
 
                 found.sort((a, b) => {
@@ -848,12 +890,34 @@ async function focusScrollableSide(
                     return items;
                 };
 
+                const overlapsPane = (node: HTMLElement) => {
+                    const rect = node.getBoundingClientRect();
+                    return rect.left < pane.right - 8 && rect.right > pane.left + 8 && rect.width <= pane.width + 24;
+                };
+                const marked = (item: HTMLElement) =>
+                    item.getAttribute("aria-selected") === "true" ||
+                    item.getAttribute("aria-current") === "true" ||
+                    item.getAttribute("aria-current") === "page" ||
+                    item.querySelector("[aria-current='page'], [aria-selected='true'], [aria-current='true']") != null;
+                const here = location.pathname.replace(/\/$/, "");
+                const urlMatch = (item: HTMLElement) => {
+                    const link = (item.tagName === "A" ? item : item.querySelector("a")) as HTMLAnchorElement | null;
+                    if (!link?.href) return false;
+                    try {
+                        const path = new URL(link.href, location.href).pathname.replace(/\/$/, "");
+                        return here.length > 1 && path === here;
+                    } catch {
+                        return false;
+                    }
+                };
+
                 const pane = element.getBoundingClientRect();
                 const paneArea = Math.max(pane.width * pane.height, 1);
                 let bestItems: HTMLElement[] = [];
                 let bestScore = 0;
+                let bestNative = false;
                 for (const widget of widgets) {
-                    if (hidden(widget)) continue;
+                    if (hidden(widget) || !overlapsPane(widget)) continue;
                     const widgetItems = collectItems(widget);
                     if (widget.getAttribute("role") === "list" && !widgetItems.some(item =>
                         item.getAttribute("aria-selected") === "true" || item.tabIndex >= 0
@@ -862,28 +926,44 @@ async function focusScrollableSide(
                     const rect = widget.getBoundingClientRect();
                     const area = rect.width * rect.height;
                     if (area < paneArea * 0.2 && rect.height < 80) continue;
-                    const selected = widgetItems.some(item =>
-                        item.getAttribute("aria-selected") === "true" ||
-                        item.getAttribute("aria-current") === "true" ||
-                        item.getAttribute("aria-current") === "page"
-                    );
+                    const selected = widgetItems.some(marked);
                     const score = area + (selected ? paneArea : 0);
                     if (score > bestScore) {
                         bestItems = widgetItems;
                         bestScore = score;
+                        const role = widget.getAttribute("role");
+                        bestNative = role === "listbox" || role === "grid" || widgetItems.some(item => item.getAttribute("role") === "option");
                     }
                 }
 
                 if (bestItems.length < 2) {
-                    const rows: HTMLElement[] = [];
-                    walk(element, node => {
-                        const tag = node.tagName;
-                        if (tag !== "BUTTON" && tag !== "A") return;
-                        if (hidden(node)) return;
-                        const rect = node.getBoundingClientRect();
-                        if (rect.height >= 18 && rect.height <= 72 && rect.width >= 32) rows.push(node);
-                    });
-                    if (rows.length >= 4) bestItems = rows;
+                    const role = element.getAttribute("role");
+                    if (role !== "main" && role !== "article" && role !== "document") {
+                        const rows: HTMLElement[] = [];
+                        walk(element, node => {
+                            const tag = node.tagName;
+                            if (tag !== "BUTTON" && tag !== "A") return;
+                            if (hidden(node) || !overlapsPane(node)) return;
+                            const rect = node.getBoundingClientRect();
+                            if (rect.height >= 18 && rect.height <= 72 && rect.width >= 32) rows.push(node);
+                        });
+                        if (rows.length >= 4) {
+                            const lefts = rows.map(row => row.getBoundingClientRect().left);
+                            const aligned = Math.max(...lefts) - Math.min(...lefts) < 32;
+                            const height = rows.reduce((sum, row) => sum + row.getBoundingClientRect().height, 0);
+                            if (aligned && height > pane.height * 0.3) bestItems = rows;
+                        }
+                    }
+                }
+
+                const choose = (items: HTMLElement[]) =>
+                    items.find(marked) ?? items.find(urlMatch) ?? items.find(item => item.tabIndex >= 0) ?? items[0];
+
+                if (bestNative && bestItems.length >= 2) {
+                    const selected = choose(bestItems);
+                    if (selected) focusNode(selected);
+                    else focusNode(element);
+                    return;
                 }
 
                 if (bestItems.length >= 2) {
@@ -892,24 +972,42 @@ async function focusScrollableSide(
                         const br = b.getBoundingClientRect();
                         return ar.top - br.top || ar.left - br.left;
                     });
-                    walk(element, node => {
-                        if (!node.hasAttribute("data-glide-item")) return;
-                        node.removeAttribute("data-glide-item");
-                        node.style.removeProperty("outline");
-                        node.style.removeProperty("outline-offset");
-                    });
                     bestItems.forEach((item, index) => {
                         item.dataset.glideItem = String(index);
                     });
-                    const selected = bestItems.find(item =>
-                        item.getAttribute("aria-selected") === "true" ||
-                        item.getAttribute("aria-current") === "true" ||
-                        item.getAttribute("aria-current") === "page" ||
-                        item.tabIndex >= 0
-                    ) ?? bestItems[0];
+                    const selected = choose(bestItems);
                     if (selected) {
                         selected.style.setProperty("outline", "2px solid #0f6cbd", "important");
                         selected.style.setProperty("outline-offset", "-2px", "important");
+                        const flag = "__glidePaneOutline";
+                        const holder = window as unknown as Record<string, boolean>;
+                        if (!holder[flag]) {
+                            holder[flag] = true;
+                            document.addEventListener("focusin", () => {
+                                let node: Node | null = document.activeElement;
+                                while (node && (node as Element).shadowRoot?.activeElement) {
+                                    node = (node as Element).shadowRoot!.activeElement;
+                                }
+                                let cursor: Node | null = node;
+                                while (cursor) {
+                                    if (cursor.nodeType === 1 && (cursor as HTMLElement).dataset.glideItem != null) return;
+                                    if (cursor.nodeType === 11) cursor = (cursor as ShadowRoot).host;
+                                    else cursor = cursor.parentNode;
+                                }
+                                const clear = (root: ParentNode) => {
+                                    for (const child of root.querySelectorAll("*")) {
+                                        const entry = child as HTMLElement;
+                                        if (entry.dataset.glideItem != null) {
+                                            entry.style.removeProperty("outline");
+                                            entry.style.removeProperty("outline-offset");
+                                            entry.removeAttribute("data-glide-item");
+                                        }
+                                        if (entry.shadowRoot) clear(entry.shadowRoot);
+                                    }
+                                };
+                                clear(document);
+                            }, true);
+                        }
                         focusNode(selected);
                         return;
                     }
@@ -3107,6 +3205,13 @@ async function paneItemCommand(
                 walk(pane);
                 items.sort((a, b) => Number(a.dataset.glideItem) - Number(b.dataset.glideItem));
                 if (command === "open") {
+                    item.style.removeProperty("outline");
+                    item.style.removeProperty("outline-offset");
+                    for (const entry of items) {
+                        entry.style.removeProperty("outline");
+                        entry.style.removeProperty("outline-offset");
+                        entry.removeAttribute("data-glide-item");
+                    }
                     item.click();
                     return true;
                 }
