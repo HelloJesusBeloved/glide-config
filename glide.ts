@@ -543,15 +543,44 @@ async function focusLargestScrollable(
     if (!focused && rank > 1) console.log("No second scrollable element");
 }
 
-// Move between scrollable elements by position.
-// ) moves right, ( moves left, and either end wraps around.
-// With nothing scrollable focused, ) starts at the far left and ( at the far right.
-// A focused text field is the exception: start on the side of that field
-// instead of the far edge. A pane that holds a list, tree, or grid gets
-// its selected item focused, so j/k move the selection and Enter opens it.
-// A pane with no items is only scrolled. Outlook keeps its panes in frames
-// and often does not use overflow:auto, so those panes are included too.
+// Move between the page's columns, left to right.
+// ) moves right, ( moves left, and either end wraps.
+// With nothing focused, ) starts at the far left and ( at the far right.
+// A text field starts the move from that field instead.
+// A chat list or folder tree selects its current item. A mail list keeps
+// the page's own selection, so j/k are not taken over there. Anything else
+// is only scrolled. j/k stay normal until a custom list is actually focused.
 //Source: Grok
+let paneSelectionActive = false;
+
+function armPaneSelection(): void {
+    if (paneSelectionActive) return;
+    paneSelectionActive = true;
+    glide.keymaps.set("normal", "j", async ({ tab_id }) => {
+        if (await paneItemCommand(tab_id, "move", 1)) return;
+        calmPaneSelection();
+        await glide.excmds.execute("caret_move down");
+    });
+    glide.keymaps.set("normal", "k", async ({ tab_id }) => {
+        if (await paneItemCommand(tab_id, "move", -1)) return;
+        calmPaneSelection();
+        await glide.excmds.execute("caret_move up");
+    });
+    glide.keymaps.set("normal", "<Enter>", async ({ tab_id }) => {
+        const opened = await paneItemCommand(tab_id, "open");
+        calmPaneSelection();
+        if (!opened) await glide.keys.send("<Enter>", { skip_mappings: true });
+    });
+}
+
+function calmPaneSelection(): void {
+    if (!paneSelectionActive) return;
+    paneSelectionActive = false;
+    glide.keymaps.set("normal", "j", "caret_move down");
+    glide.keymaps.set("normal", "k", "caret_move up");
+    safeDel("normal", "<Enter>");
+}
+
 async function focusScrollableSide(
     tab_id: number,
     direction: 1 | -1,
@@ -569,7 +598,7 @@ async function focusScrollableSide(
         anchor: { left: number; right: number } | null;
     };
 
-    let frames: Array<{ frameId: number; result?: FrameReport }> = [];
+    let mode: "list" | "plain" = "plain";
     try {
         const results = await browser.scripting.executeScript({
             target: { tabId: tab_id, allFrames: true },
@@ -597,24 +626,12 @@ async function focusScrollableSide(
                         height: rect.height,
                     };
                 };
-
                 const hidden = (element: HTMLElement) => {
                     const style = getComputedStyle(element);
-                    return style.display === "none" || style.visibility === "hidden" || style.opacity === "0";
+                    if (style.display === "none" || style.visibility === "hidden") return true;
+                    const rect = element.getBoundingClientRect();
+                    return rect.width < 2 || rect.height < 2;
                 };
-
-                const scrollable = (element: HTMLElement): boolean => {
-                    if (hidden(element)) return false;
-                    const style = getComputedStyle(element);
-                    const overflow = style.overflowY;
-                    if (overflow !== "auto" && overflow !== "scroll" && overflow !== "overlay") {
-                        return false;
-                    }
-                    const rect = box(element);
-                    if (rect.width < 8 || rect.height < 40) return false;
-                    return element.scrollHeight > element.clientHeight + 1;
-                };
-
                 const walk = (root: ParentNode, visit: (element: HTMLElement) => void) => {
                     for (const node of root.querySelectorAll("*")) {
                         const element = node as HTMLElement;
@@ -622,13 +639,10 @@ async function focusScrollableSide(
                         if (element.shadowRoot) walk(element.shadowRoot, visit);
                     }
                 };
-
                 const clearMarks = (root: ParentNode) => {
                     for (const node of root.querySelectorAll("*")) {
                         const element = node as HTMLElement;
-                        if (element.hasAttribute("data-glide-scroll")) {
-                            element.removeAttribute("data-glide-scroll");
-                        }
+                        if (element.hasAttribute("data-glide-scroll")) element.removeAttribute("data-glide-scroll");
                         if (element.hasAttribute("data-glide-item")) {
                             element.removeAttribute("data-glide-item");
                             element.style.removeProperty("outline");
@@ -639,102 +653,82 @@ async function focusScrollableSide(
                 };
                 clearMarks(document);
 
-                const found: HTMLElement[] = [];
-                walk(document, element => {
-                    if (scrollable(element)) found.push(element);
-                });
-
-                // A folder bar still counts when every folder fits, so it
-                // never overflows. Keep it even if another pane does scroll.
-                const itemSelector = '[role="treeitem"], [role="option"], [role="row"], [role="menuitem"], [role="listitem"]';
-                const countMatches = (root: ParentNode, selector: string) => {
-                    let count = 0;
-                    walk(root, element => {
-                        if (element.matches(selector) && !hidden(element)) count++;
-                    });
-                    return count;
-                };
-                const rowCount = (root: ParentNode) => {
-                    let count = 0;
-                    walk(root, element => {
-                        const tag = element.tagName;
-                        if (tag !== "BUTTON" && tag !== "A") return;
-                        if (hidden(element)) return;
-                        const rect = box(element);
-                        if (rect.height >= 18 && rect.height <= 72 && rect.width >= 32) count++;
-                    });
-                    return count;
-                };
-                const bars: HTMLElement[] = [];
-                walk(document, element => {
-                    if (hidden(element)) return;
+                const vh = window.innerHeight || 800;
+                const tall = (element: HTMLElement) => {
+                    if (hidden(element)) return false;
                     const rect = box(element);
-                    if (rect.width < 36 || rect.height < 64) return;
-                    const role = element.getAttribute("role");
-                    const list = role === "tree" || role === "listbox" || role === "grid" || role === "menu" || role === "list" || role === "navigation";
-                    if (!list) return;
-                    const items = countMatches(element, itemSelector);
-                    if (items >= 2 || (role === "navigation" && rowCount(element) >= 4)) bars.push(element);
-                });
-                for (let i = bars.length - 1; i >= 0; i--) {
-                    const bar = bars[i];
-                    if (bar && bars.some(other => other !== bar && other.contains(bar))) bars.splice(i, 1);
-                }
-                for (const bar of bars) {
-                    if (!bar || found.includes(bar)) continue;
-                    const br = box(bar);
-                    const covered = found.some(element => {
-                        if (!element.contains(bar)) return false;
-                        const er = box(element);
-                        return Math.abs(er.left - br.left) < 48 && er.width < br.width * 2 + 80;
-                    });
-                    if (!covered) found.push(bar);
-                }
-
-                // The open email is its own stop, to the right of the message
-                // list, even when that list is what currently has the selection.
-                const contentPanes: HTMLElement[] = [];
-                walk(document, element => {
-                    if (hidden(element)) return;
+                    return rect.width >= 64 && rect.height >= vh * 0.34 && rect.top < vh * 0.42 && rect.bottom > vh * 0.55;
+                };
+                const potentials: HTMLElement[] = [];
+                const add = (element: HTMLElement | null) => {
+                    if (!element || hidden(element) || potentials.includes(element)) return;
                     const rect = box(element);
-                    if (rect.width < 220 || rect.height < 160) return;
+                    if (rect.width < 64 || rect.height < 100) return;
+                    potentials.push(element);
+                };
+
+                walk(document, element => {
+                    const style = getComputedStyle(element);
+                    const row = (style.display === "flex" && style.flexDirection !== "column" && style.flexDirection !== "column-reverse")
+                        || style.display === "grid";
+                    if (row) {
+                        for (const child of element.children) add(tall(child as HTMLElement) ? child as HTMLElement : null);
+                    }
+                    const overflow = getComputedStyle(element).overflowY;
+                    if ((overflow === "auto" || overflow === "scroll" || overflow === "overlay") && tall(element)) {
+                        add(element);
+                    }
                     const role = element.getAttribute("role");
+                    const section = (element.getAttribute("data-app-section") || "").toLowerCase();
                     const label = (element.getAttribute("aria-label") || "").toLowerCase();
-                    if (label.includes("list") || label.includes("folder")) return;
-                    const named = label.includes("reading") || label.includes("message") || label.includes("conversation");
-                    if (role === "main" || role === "article" || role === "document" || named) {
-                        contentPanes.push(element);
-                    }
-                });
-                for (let i = contentPanes.length - 1; i >= 0; i--) {
-                    const pane = contentPanes[i];
-                    if (pane && contentPanes.some(other => other !== pane && other.contains(pane))) {
-                        contentPanes.splice(i, 1);
-                    }
-                }
-                for (const pane of contentPanes) {
-                    if (!pane || found.includes(pane)) continue;
-                    const pr = box(pane);
-                    const columns = found.filter(element => {
-                        const er = box(element);
-                        return er.left >= pr.left - 4 && er.right <= pr.right + 4 && er.width < pr.width * 0.8;
-                    });
-                    if (columns.length >= 2) continue;
-                    const covered = found.some(element => {
-                        const er = box(element);
-                        const same = Math.abs(er.left - pr.left) < 48 && Math.abs(er.width - pr.width) < 80;
-                        return same && (element.contains(pane) || pane.contains(element));
-                    });
-                    if (!covered) found.push(pane);
-                }
-
-                found.sort((a, b) => {
-                    const ar = box(a);
-                    const br = box(b);
-                    return ar.left - br.left || ar.top - br.top;
+                    const reading = role === "main" || role === "article" || role === "document"
+                        || section.includes("reading") || section.includes("conversation")
+                        || (label.includes("message") && !label.includes("list") && !label.includes("folder"));
+                    if (reading && tall(element)) add(element);
                 });
 
-                found.forEach((element, index) => {
+                const links: HTMLElement[] = [];
+                walk(document, element => {
+                    if (element.tagName !== "A" && element.tagName !== "BUTTON") return;
+                    if (hidden(element)) return;
+                    const rect = box(element);
+                    if (rect.height < 18 || rect.height > 88 || rect.width < 36) return;
+                    links.push(element);
+                });
+                const buckets = new Map<number, HTMLElement[]>();
+                for (const link of links) {
+                    const key = Math.round(box(link).left / 36);
+                    const group = buckets.get(key) ?? [];
+                    group.push(link);
+                    buckets.set(key, group);
+                }
+                for (const group of buckets.values()) {
+                    if (group.length < 4) continue;
+                    let parent: HTMLElement | null = group[0]?.parentElement ?? null;
+                    const width = Math.max(...group.map(link => box(link).width));
+                    while (parent?.parentElement) {
+                        const parentWidth = box(parent.parentElement).width;
+                        if (parentWidth > width + 120) break;
+                        parent = parent.parentElement;
+                    }
+                    if (parent && tall(parent)) add(parent);
+                }
+
+                const found = potentials.filter(element =>
+                    !potentials.some(other => other !== element && element.contains(other))
+                );
+
+                found.sort((a, b) => box(a).left - box(b).left || box(a).top - box(b).top);
+                const columns: HTMLElement[] = [];
+                for (const element of found) {
+                    const rect = box(element);
+                    const duplicate = columns.some(other => {
+                        const otherRect = box(other);
+                        return Math.abs(otherRect.left - rect.left) < 28 && Math.abs(otherRect.width - rect.width) < 28;
+                    });
+                    if (!duplicate) columns.push(element);
+                }
+                columns.forEach((element, index) => {
                     element.dataset.glideScroll = String(index);
                 });
 
@@ -743,7 +737,6 @@ async function focusScrollableSide(
                     while (node?.shadowRoot?.activeElement) node = node.shadowRoot.activeElement;
                     return node;
                 };
-
                 const textField = (element: Element | null): element is HTMLElement => {
                     if (!element || element.nodeType !== 1) return false;
                     const tag = element.tagName;
@@ -764,20 +757,17 @@ async function focusScrollableSide(
                 } else if (document.hasFocus()) {
                     let node: Node | null = active;
                     while (node) {
-                        if (node.nodeType === 1 && found.includes(node as HTMLElement)) {
+                        if (node.nodeType === 1 && columns.includes(node as HTMLElement)) {
                             currentId = (node as HTMLElement).dataset.glideScroll ?? null;
                             break;
                         }
-                        if (node.nodeType === 11) {
-                            node = (node as ShadowRoot).host;
-                            continue;
-                        }
-                        node = node.parentNode;
+                        if (node.nodeType === 11) node = (node as ShadowRoot).host;
+                        else node = node.parentNode;
                     }
                 }
 
                 return {
-                    items: found.map(element => {
+                    items: columns.map(element => {
                         const rect = box(element);
                         return {
                             id: element.dataset.glideScroll ?? "",
@@ -791,56 +781,54 @@ async function focusScrollableSide(
                 };
             },
         });
-        frames = results.map(result => ({
+
+        const frames = results.map(result => ({
             frameId: result.frameId ?? 0,
             result: result.result as FrameReport | undefined,
         }));
-    } catch {
-        console.log("No scrollable element");
-        return;
-    }
-
-    const items: ScrollItem[] = [];
-    let anchor: { left: number; right: number } | null = null;
-    for (const frame of frames) {
-        if (!frame.result) continue;
-        if (frame.result.anchor) anchor = frame.result.anchor;
-        for (const item of frame.result.items) {
-            items.push({ ...item, frameId: frame.frameId });
+        const items: ScrollItem[] = [];
+        let anchor: { left: number; right: number } | null = null;
+        for (const frame of frames) {
+            if (!frame.result) continue;
+            if (frame.result.anchor) anchor = frame.result.anchor;
+            for (const item of frame.result.items) items.push({ ...item, frameId: frame.frameId });
         }
-    }
-    if (!items.length) {
-        console.log("No scrollable element");
-        return;
-    }
+        if (!items.length) {
+            console.log("No scrollable element");
+            calmPaneSelection();
+            return;
+        }
 
-    items.sort((a, b) => a.left - b.left || a.top - b.top);
-    const current = items.findIndex(item => item.current);
-    let index: number;
-    if (anchor) {
-        if (direction > 0) {
-            const next = items.findIndex(item => item.left >= anchor.right - 8);
-            index = next === -1 ? 0 : next;
-        } else {
-            let previous = -1;
-            for (let i = 0; i < items.length; i++) {
-                const item = items[i];
-                if (item && item.right <= anchor.left + 8) previous = i;
+        items.sort((a, b) => a.left - b.left || a.top - b.top);
+        const current = items.findIndex(item => item.current);
+        let index: number;
+        if (anchor) {
+            if (direction > 0) {
+                const next = items.findIndex(item => item.left >= anchor.right - 8);
+                index = next === -1 ? 0 : next;
+            } else {
+                let previous = -1;
+                for (let i = 0; i < items.length; i++) {
+                    const item = items[i];
+                    if (item && item.right <= anchor.left + 8) previous = i;
+                }
+                index = previous === -1 ? items.length - 1 : previous;
             }
-            index = previous === -1 ? items.length - 1 : previous;
+        } else if (current !== -1) {
+            index = (current + direction + items.length) % items.length;
+        } else {
+            index = direction > 0 ? 0 : items.length - 1;
         }
-    } else if (current !== -1) {
-        index = (current + direction + items.length) % items.length;
-    } else {
-        index = direction > 0 ? 0 : items.length - 1;
-    }
 
-    const choice = items[index];
-    if (!choice) return;
-    try {
-        await browser.scripting.executeScript({
+        const choice = items[index];
+        if (!choice) {
+            calmPaneSelection();
+            return;
+        }
+
+        const focused = await browser.scripting.executeScript({
             target: { tabId: tab_id, frameIds: [choice.frameId] },
-            func: (id: string) => {
+            func: (id: string): "list" | "plain" => {
                 const visit = (root: ParentNode): HTMLElement | null => {
                     const marked = root.querySelector<HTMLElement>(`[data-glide-scroll="${id}"]`);
                     if (marked) return marked;
@@ -853,7 +841,7 @@ async function focusScrollableSide(
                     return null;
                 };
                 const element = visit(document);
-                if (!element) return;
+                if (!element) return "plain";
 
                 const hidden = (node: HTMLElement) => {
                     const style = getComputedStyle(node);
@@ -873,155 +861,149 @@ async function focusScrollableSide(
                     node.scrollIntoView({ block: "nearest", inline: "nearest" });
                     node.focus({ preventScroll: true });
                 };
+                const pane = element.getBoundingClientRect();
+                const inside = (node: HTMLElement) => {
+                    const rect = node.getBoundingClientRect();
+                    return rect.left < pane.right - 4 && rect.right > pane.left + 4 && rect.width <= pane.width + 16;
+                };
 
-                const widgetSelector = '[role="tree"], [role="listbox"], [role="grid"], [role="menu"], [role="list"], [role="navigation"]';
-                const itemSelector = '[role="treeitem"], [role="option"], [role="row"], [role="menuitem"], [role="listitem"]';
+                const native: HTMLElement[] = [];
+                const treeItems: HTMLElement[] = [];
                 const widgets: HTMLElement[] = [];
-                if (element.matches(widgetSelector)) widgets.push(element);
                 walk(element, node => {
-                    if (node !== element && node.matches(widgetSelector)) widgets.push(node);
+                    if (!inside(node) || hidden(node)) return;
+                    const role = node.getAttribute("role");
+                    if (role === "listbox" || role === "grid" || role === "tree" || role === "list") widgets.push(node);
                 });
-
-                const collectItems = (root: ParentNode) => {
+                const widgetItems = (widget: HTMLElement, role: string) => {
                     const items: HTMLElement[] = [];
-                    walk(root, node => {
-                        if (node.matches(itemSelector) && !hidden(node)) items.push(node);
+                    walk(widget, node => {
+                        if (node.getAttribute("role") === role && !hidden(node)) items.push(node);
                     });
                     return items;
                 };
+                for (const widget of widgets) {
+                    const role = widget.getAttribute("role");
+                    if (role === "tree") treeItems.push(...widgetItems(widget, "treeitem"));
+                    else if (role === "grid") native.push(...widgetItems(widget, "row"));
+                    else if (role === "list") native.push(...widgetItems(widget, "listitem"));
+                    else native.push(...widgetItems(widget, "option"));
+                }
 
-                const overlapsPane = (node: HTMLElement) => {
-                    const rect = node.getBoundingClientRect();
-                    return rect.left < pane.right - 8 && rect.right > pane.left + 8 && rect.width <= pane.width + 24;
-                };
-                const marked = (item: HTMLElement) =>
-                    item.getAttribute("aria-selected") === "true" ||
-                    item.getAttribute("aria-current") === "true" ||
-                    item.getAttribute("aria-current") === "page" ||
-                    item.querySelector("[aria-current='page'], [aria-selected='true'], [aria-current='true']") != null;
                 const here = location.pathname.replace(/\/$/, "");
-                const urlMatch = (item: HTMLElement) => {
+                const currentLink = (item: HTMLElement) => {
+                    if (item.getAttribute("aria-current") === "page" || item.getAttribute("aria-selected") === "true") return true;
+                    if (item.querySelector("[aria-current='page'], [aria-selected='true']")) return true;
                     const link = (item.tagName === "A" ? item : item.querySelector("a")) as HTMLAnchorElement | null;
-                    if (!link?.href) return false;
+                    if (!link?.href || here.length < 2) return false;
                     try {
-                        const path = new URL(link.href, location.href).pathname.replace(/\/$/, "");
-                        return here.length > 1 && path === here;
+                        return new URL(link.href, location.href).pathname.replace(/\/$/, "") === here;
                     } catch {
                         return false;
                     }
                 };
 
-                const pane = element.getBoundingClientRect();
-                const paneArea = Math.max(pane.width * pane.height, 1);
-                let bestItems: HTMLElement[] = [];
-                let bestScore = 0;
-                let bestNative = false;
-                for (const widget of widgets) {
-                    if (hidden(widget) || !overlapsPane(widget)) continue;
-                    const widgetItems = collectItems(widget);
-                    if (widget.getAttribute("role") === "list" && !widgetItems.some(item =>
-                        item.getAttribute("aria-selected") === "true" || item.tabIndex >= 0
-                    )) continue;
-                    if (widgetItems.length < 2) continue;
-                    const rect = widget.getBoundingClientRect();
-                    const area = rect.width * rect.height;
-                    if (area < paneArea * 0.2 && rect.height < 80) continue;
-                    const selected = widgetItems.some(marked);
-                    const score = area + (selected ? paneArea : 0);
-                    if (score > bestScore) {
-                        bestItems = widgetItems;
-                        bestScore = score;
-                        const role = widget.getAttribute("role");
-                        bestNative = role === "listbox" || role === "grid" || widgetItems.some(item => item.getAttribute("role") === "option");
+                const choose = (list: HTMLElement[]) =>
+                    list.find(currentLink) ?? list.find(item => item.tabIndex >= 0) ?? list[0];
+
+                // Mail lists already move with j/k. Don't take those keys over.
+                if (native.length >= 2) {
+                    const tops = native.map(item => item.getBoundingClientRect().top);
+                    const bottoms = native.map(item => item.getBoundingClientRect().bottom);
+                    const span = Math.max(...bottoms) - Math.min(...tops);
+                    if (span > pane.height * 0.35) {
+                        const selected = choose(native);
+                        if (selected) focusNode(selected);
+                        else focusNode(element);
+                        return "plain";
                     }
                 }
 
-                if (bestItems.length < 2) {
-                    const role = element.getAttribute("role");
-                    if (role !== "main" && role !== "article" && role !== "document") {
-                        const rows: HTMLElement[] = [];
-                        walk(element, node => {
-                            const tag = node.tagName;
-                            if (tag !== "BUTTON" && tag !== "A") return;
-                            if (hidden(node) || !overlapsPane(node)) return;
-                            const rect = node.getBoundingClientRect();
-                            if (rect.height >= 18 && rect.height <= 72 && rect.width >= 32) rows.push(node);
-                        });
-                        if (rows.length >= 4) {
-                            const lefts = rows.map(row => row.getBoundingClientRect().left);
-                            const aligned = Math.max(...lefts) - Math.min(...lefts) < 32;
-                            const height = rows.reduce((sum, row) => sum + row.getBoundingClientRect().height, 0);
-                            if (aligned && height > pane.height * 0.3) bestItems = rows;
-                        }
-                    }
-                }
-
-                const choose = (items: HTMLElement[]) =>
-                    items.find(marked) ?? items.find(urlMatch) ?? items.find(item => item.tabIndex >= 0) ?? items[0];
-
-                if (bestNative && bestItems.length >= 2) {
-                    const selected = choose(bestItems);
-                    if (selected) focusNode(selected);
-                    else focusNode(element);
-                    return;
-                }
-
-                if (bestItems.length >= 2) {
-                    bestItems.sort((a, b) => {
-                        const ar = a.getBoundingClientRect();
-                        const br = b.getBoundingClientRect();
-                        return ar.top - br.top || ar.left - br.left;
+                const rows: HTMLElement[] = treeItems.length >= 2 ? treeItems : [];
+                if (rows.length < 2) {
+                    const links: HTMLElement[] = [];
+                    walk(element, node => {
+                        if (node.tagName !== "A" && node.tagName !== "BUTTON") return;
+                        if (hidden(node) || !inside(node)) return;
+                        const rect = node.getBoundingClientRect();
+                        if (rect.height < 18 || rect.height > 88 || rect.width < 36) return;
+                        links.push(node);
                     });
-                    bestItems.forEach((item, index) => {
+                    if (links.length >= 4) {
+                        const lefts = links.map(link => link.getBoundingClientRect().left);
+                        const height = links.reduce((sum, link) => sum + link.getBoundingClientRect().height, 0);
+                        const aligned = Math.max(...lefts) - Math.min(...lefts) < 40;
+                        if (aligned && height > pane.height * 0.35) rows.push(...links);
+                    }
+                }
+
+                if (rows.length >= 2) {
+                    rows.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+                    rows.forEach((item, index) => {
                         item.dataset.glideItem = String(index);
                     });
-                    const selected = choose(bestItems);
-                    if (selected) {
-                        selected.style.setProperty("outline", "2px solid #0f6cbd", "important");
-                        selected.style.setProperty("outline-offset", "-2px", "important");
-                        const flag = "__glidePaneOutline";
-                        const holder = window as unknown as Record<string, boolean>;
-                        if (!holder[flag]) {
-                            holder[flag] = true;
-                            document.addEventListener("focusin", () => {
-                                let node: Node | null = document.activeElement;
-                                while (node && (node as Element).shadowRoot?.activeElement) {
-                                    node = (node as Element).shadowRoot!.activeElement;
-                                }
-                                let cursor: Node | null = node;
-                                while (cursor) {
-                                    if (cursor.nodeType === 1 && (cursor as HTMLElement).dataset.glideItem != null) return;
-                                    if (cursor.nodeType === 11) cursor = (cursor as ShadowRoot).host;
-                                    else cursor = cursor.parentNode;
-                                }
-                                const clear = (root: ParentNode) => {
-                                    for (const child of root.querySelectorAll("*")) {
-                                        const entry = child as HTMLElement;
-                                        if (entry.dataset.glideItem != null) {
-                                            entry.style.removeProperty("outline");
-                                            entry.style.removeProperty("outline-offset");
-                                            entry.removeAttribute("data-glide-item");
-                                        }
-                                        if (entry.shadowRoot) clear(entry.shadowRoot);
+                    const selected = choose(rows);
+                    if (!selected) return "plain";
+                    selected.style.setProperty("outline", "2px solid #0f6cbd", "important");
+                    selected.style.setProperty("outline-offset", "-2px", "important");
+                    const holder = window as unknown as Record<string, boolean>;
+                    if (!holder.__glidePaneOutline) {
+                        holder.__glidePaneOutline = true;
+                        document.addEventListener("focusin", () => {
+                            let node: Node | null = document.activeElement;
+                            while (node && (node as Element).shadowRoot?.activeElement) {
+                                node = (node as Element).shadowRoot!.activeElement;
+                            }
+                            let cursor: Node | null = node;
+                            while (cursor) {
+                                if (cursor.nodeType === 1 && (cursor as HTMLElement).dataset.glideItem != null) return;
+                                if (cursor.nodeType === 11) cursor = (cursor as ShadowRoot).host;
+                                else cursor = cursor.parentNode;
+                            }
+                            const clear = (root: ParentNode) => {
+                                for (const child of root.querySelectorAll("*")) {
+                                    const entry = child as HTMLElement;
+                                    if (entry.dataset.glideItem != null) {
+                                        entry.style.removeProperty("outline");
+                                        entry.style.removeProperty("outline-offset");
+                                        entry.removeAttribute("data-glide-item");
                                     }
-                                };
-                                clear(document);
-                            }, true);
-                        }
-                        focusNode(selected);
-                        return;
+                                    if (entry.shadowRoot) clear(entry.shadowRoot);
+                                }
+                            };
+                            clear(document);
+                        }, true);
                     }
+                    focusNode(selected);
+                    return "list";
                 }
 
-                focusNode(element);
+                let scroller = element;
+                let extra = element.scrollHeight - element.clientHeight;
+                walk(element, node => {
+                    if (hidden(node) || !inside(node) || node.clientHeight < 80) return;
+                    const overflow = getComputedStyle(node).overflowY;
+                    if (overflow !== "auto" && overflow !== "scroll" && overflow !== "overlay" && overflow !== "hidden") return;
+                    const room = node.scrollHeight - node.clientHeight;
+                    if (room > extra) {
+                        scroller = node;
+                        extra = room;
+                    }
+                });
+                focusNode(scroller);
+                return "plain";
             },
             args: [choice.id],
         });
+        mode = focused[0]?.result === "list" ? "list" : "plain";
     } catch {
         console.log("No scrollable element");
+        mode = "plain";
     }
-}
 
+    if (mode === "list") armPaneSelection();
+    else calmPaneSelection();
+}
 //9. Most recently used tab
 // browser.tabs.query() returns tabs in tab-strip order, so the old
 // tabs.find(tab => tab.id !== tab_id) always picked the left-most ("top")
@@ -3156,8 +3138,8 @@ glide.keymaps.set("normal", "(", ({ tab_id }) =>
     description: "Focus the next scrollable element to the left",
 });
 
-// j/k move the folder or message selection when one is active.
-// Otherwise they stay the normal down/up keys. Enter opens that item.
+// j/k and Enter are taken over only while a custom list is focused.
+// armPaneSelection() installs them, and leaves them alone the rest of the time.
 async function paneItemCommand(
     tab_id: number,
     command: "move" | "open",
@@ -3236,26 +3218,6 @@ async function paneItemCommand(
         return false;
     }
 }
-
-glide.keymaps.set("normal", "j", async ({ tab_id }) => {
-    if (await paneItemCommand(tab_id, "move", 1)) return;
-    await glide.excmds.execute("caret_move down");
-}, {
-    description: "Move the selection down, or move down",
-});
-glide.keymaps.set("normal", "k", async ({ tab_id }) => {
-    if (await paneItemCommand(tab_id, "move", -1)) return;
-    await glide.excmds.execute("caret_move up");
-}, {
-    description: "Move the selection up, or move up",
-});
-glide.keymaps.set("normal", "<Enter>", async ({ tab_id }) => {
-    if (await paneItemCommand(tab_id, "open")) return;
-    await glide.keys.send("<Enter>", { skip_mappings: true });
-}, {
-    description: "Open the selected item",
-});
-
 
 //12. 1dn / 1di / 1dd - Insert a date stamp into the focused text field
 //Source: Grok
