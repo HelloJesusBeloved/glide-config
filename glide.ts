@@ -754,6 +754,8 @@ async function focusScrollableSide(
 
 
                 try {
+                    const site = location.hostname;
+                    if (!site.includes("outlook") && !site.includes("office")) throw new Error("skip");
                     const vh = window.innerHeight || 800;
                     const extras: HTMLElement[] = [];
                     walk(document, element => {
@@ -800,9 +802,41 @@ async function focusScrollableSide(
                     if (holdsColumn || pageWide) found.splice(i, 1);
                 }
 
+                // Grok's file panel floats over a scroller that is still the
+                // full chat width. That scroller is the "entire page" stop.
+                // Drop it, and keep the conversation column if one ends
+                // before the panel. Outlook is left alone.
+                const host = location.hostname;
+                const outlook = host.includes("outlook") || host.includes("office");
+                if (!outlook) {
+                    for (let i = found.length - 1; i >= 0; i--) {
+                        const element = found[i];
+                        if (!element) continue;
+                        const rect = box(element);
+                        let limit = Infinity;
+                        for (const other of found) {
+                            if (other === element) continue;
+                            const otherRect = box(other);
+                            if (otherRect.width > rect.width * 0.85) continue;
+                            const overlap = Math.min(rect.right, otherRect.right) - Math.max(rect.left, otherRect.left);
+                            if (overlap > otherRect.width * 0.45 && otherRect.left > rect.left + 40) {
+                                limit = Math.min(limit, otherRect.left);
+                            }
+                        }
+                        if (limit === Infinity) continue;
+                        found.splice(i, 1);
+                        const conversation = element.querySelector<HTMLElement>('[role="log"], [role="main"]');
+                        if (!conversation || found.includes(conversation)) continue;
+                        const conversationRect = box(conversation);
+                        if (conversationRect.right > limit + 24 || conversationRect.width < 120 || conversationRect.height < vh * 0.3) continue;
+                        found.push(conversation);
+                    }
+                }
+
                 // The open email sits to the right of the message list. Add
                 // that region even when it is not an overflow box.
                 try {
+                    if (!outlook) throw new Error("skip");
                     const lists = found.filter(element =>
                         element.getAttribute("role") === "listbox" ||
                         element.getAttribute("role") === "grid" ||
@@ -987,7 +1021,12 @@ async function focusScrollableSide(
                 };
                 const focusNode = (node: HTMLElement) => {
                     if (!node.hasAttribute("tabindex")) node.tabIndex = -1;
-                    node.scrollIntoView({ block: "nearest", inline: "nearest" });
+                    const rect = node.getBoundingClientRect();
+                    // Scrolling a page-sized box into view yanks the layout and
+                    // the next press finds nothing. Only nudge real items.
+                    if (rect.height < window.innerHeight * 0.65) {
+                        node.scrollIntoView({ block: "nearest", inline: "nearest" });
+                    }
                     node.focus({ preventScroll: true });
                 };
 
