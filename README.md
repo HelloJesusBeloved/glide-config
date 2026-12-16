@@ -451,6 +451,8 @@ Then reload from inside Glide with `:config_reload` or `<leader>c` (this config'
 | `o` | normal | Open a new line below (fixed for web editors) | [L944](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L944) |
 | `e` | normal | Focus the largest scrollable element on the page | [L2029](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2029) |
 | `E` | normal | Focus the second largest scrollable element | (updated) |
+| `)` | normal | Focus the next scrollable element to the right. Starts at the leftmost if none is focused | (updated) |
+| `(` | normal | Focus the next scrollable element to the left. Starts at the rightmost if none is focused | (updated) |
 | `z` | normal | Open the native context menu at keyboard focus (Linux) | [L2019](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2019) |
 | `j` | visual | Extend selection down one line | [L832](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L832) |
 | `k` | visual | Extend selection up one line | [L837](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L837) |
@@ -608,7 +610,6 @@ so Which-Key shows every tag description on Outlook and nothing anywhere else ([
 
 | Key | Action | View in <code>glide.ts</code> |
 |---|---|---|
-| `)` / `(` | Focus the next / previous Outlook region | [L3134](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L3134) / [L3140](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L3140) |
 | `J` | Select the autocorrected word from the Outlook menu | [L3148](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L3148) |
 | `!s` | Categories: Not Phishing, spam | [L3159](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L3159) |
 | `!k` | Categories: Not Phishing, KnowBe4 | [L3166](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L3166) |

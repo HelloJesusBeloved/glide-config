@@ -543,6 +543,90 @@ async function focusLargestScrollable(
     if (!focused && rank > 1) console.log("No second scrollable element");
 }
 
+// Move between scrollable elements by position.
+// ) starts at the leftmost when nothing scrollable is focused, then moves right.
+// ( starts at the rightmost, then moves left. Same left edge goes top to bottom.
+//Source: Grok
+async function focusScrollableSide(
+    tab_id: number,
+    direction: 1 | -1,
+): Promise<void> {
+    let result = "none";
+    try {
+        result = await glide.content.execute((direction: number) => {
+            const scrollable = (element: HTMLElement): boolean => {
+                const style = getComputedStyle(element);
+                const overflow = style.overflowY;
+                if (overflow !== "auto" && overflow !== "scroll" && overflow !== "overlay") {
+                    return false;
+                }
+                if (style.display === "none" || style.visibility === "hidden") return false;
+                const rect = element.getBoundingClientRect();
+                if (rect.width < 8 || rect.height < 40) return false;
+                return element.scrollHeight > element.clientHeight + 1;
+            };
+
+            const walk = (root: ParentNode, visit: (element: HTMLElement) => void) => {
+                for (const node of root.querySelectorAll("*")) {
+                    const element = node as HTMLElement;
+                    visit(element);
+                    if (element.shadowRoot) walk(element.shadowRoot, visit);
+                }
+            };
+
+            const found: HTMLElement[] = [];
+            walk(document, element => {
+                if (scrollable(element)) found.push(element);
+            });
+            if (!found.length) return "none";
+
+            found.sort((a, b) => {
+                const ar = a.getBoundingClientRect();
+                const br = b.getBoundingClientRect();
+                return ar.left - br.left || ar.top - br.top;
+            });
+
+            const deepActive = (): Element | null => {
+                let node: Element | null = document.activeElement;
+                while (node?.shadowRoot?.activeElement) node = node.shadowRoot.activeElement;
+                return node;
+            };
+
+            let current: HTMLElement | null = null;
+            let node: Node | null = deepActive();
+            while (node) {
+                if (node instanceof HTMLElement && found.includes(node)) {
+                    current = node;
+                    break;
+                }
+                if (node instanceof ShadowRoot) {
+                    node = node.host;
+                    continue;
+                }
+                node = node.parentNode;
+            }
+
+            const index = current ? found.indexOf(current) : -1;
+            const next = index === -1
+                ? (direction > 0 ? 0 : found.length - 1)
+                : index + direction;
+            if (next < 0 || next >= found.length) return direction > 0 ? "right" : "left";
+
+            const choice = found[next];
+            if (!choice) return "none";
+            if (!choice.hasAttribute("tabindex")) choice.tabIndex = -1;
+            choice.scrollIntoView({ block: "nearest", inline: "nearest" });
+            choice.focus({ preventScroll: true });
+            return "ok";
+        }, { tab_id, args: [direction] });
+    } catch {
+        result = "none";
+    }
+    if (result === "none") console.log("No scrollable element");
+    else if (result === "right") console.log("No scrollable to the right");
+    else if (result === "left") console.log("No scrollable to the left");
+}
+
 //9. Most recently used tab
 // browser.tabs.query() returns tabs in tab-strip order, so the old
 // tabs.find(tab => tab.id !== tab_id) always picked the left-most ("top")
@@ -2664,6 +2748,19 @@ glide.keymaps.set("normal", "E", ({ tab_id }) =>
     description: "Focus the second largest scrollable element",
 });
 
+// ) moves to the next scrollable on the right. ( moves left.
+// With nothing scrollable focused, ) starts at the far left and ( at the far right.
+glide.keymaps.set("normal", ")", ({ tab_id }) =>
+    focusScrollableSide(tab_id, 1),
+{
+    description: "Focus the next scrollable element to the right",
+});
+glide.keymaps.set("normal", "(", ({ tab_id }) =>
+    focusScrollableSide(tab_id, -1),
+{
+    description: "Focus the next scrollable element to the left",
+});
+
 
 //12. 1dn / 1di / 1dd - Insert a date stamp into the focused text field
 //Source: Grok
@@ -3514,6 +3611,8 @@ const persistentNormalCommands = new Set([
     "l",
     "e",
     "E",
+    "(",
+    ")",
     "=",
     "-",
     "u",
@@ -4452,8 +4551,6 @@ async function applyOutlookCategories(tags: string[]): Promise<void> {
 }
 
 const OUTLOOK_NORMAL_KEYS = [
-    ")",
-    "(",
     "<S-j>",
     "!s",
     "!k",
@@ -4520,22 +4617,7 @@ glide.autocmds.create("UrlEnter", /./, ({ url, tab_id }) => {
 
     outlookKeymapsActive = true;
 
-    // a. Toggle through area fields/regions with ( and )
-    // Source: ChatGPT
-    // Note: Best used when no regular tabbable field has focus.
-    glide.keymaps.set("normal", ")", async () => {
-        await glide.keys.send("<C-F6>");
-    }, {
-        description: "Focus next Outlook region",
-    });
-
-    glide.keymaps.set("normal", "(", async () => {
-        await glide.keys.send("<C-S-F6>");
-    }, {
-        description: "Focus previous Outlook region",
-    });
-
-    // b. Select the autocorrected word from the Alt+Down menu with Shift+J
+    // a. Select the autocorrected word from the Alt+Down menu with Shift+J
     // Source: Me
     glide.keymaps.set("normal", "<S-j>", async () => {
         await glide.keys.send("<A-Down>");
@@ -4594,7 +4676,7 @@ glide.autocmds.create("UrlEnter", /./, ({ url, tab_id }) => {
         description: "Clear two Outlook categories from email",
     });
 
-    // c. Pass these keys straight through. Add more in OUTLOOK_PASSTHROUGH.
+    // b. Pass these keys straight through. Add more in OUTLOOK_PASSTHROUGH.
     for (const binding of OUTLOOK_PASSTHROUGH) {
         glide.keymaps.set(binding.mode, binding.key, async () => {
             await glide.keys.send(binding.key, { skip_mappings: true });
