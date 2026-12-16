@@ -2815,19 +2815,46 @@ function textFieldAction(mode: string): number | boolean | null {
         ) == null;
     };
 
+    const shown = (element: HTMLElement): boolean => {
+        if (element.getAttribute("aria-hidden") === "true") return false;
+        const style = getComputedStyle(element);
+        if (style.display === "none" || style.visibility === "hidden") return false;
+        return true;
+    };
+
     const visibleArea = (element: HTMLElement): number => {
-        if (typeof element.checkVisibility === "function" && !element.checkVisibility({
-            contentVisibilityAuto: true,
-            opacityProperty: true,
-            visibilityProperty: true,
-            checkOpacity: true,
-            checkVisibilityCSS: true,
-        })) return 0;
+        if (!shown(element)) return 0;
         const rect = element.getBoundingClientRect();
         const width = Math.min(rect.right, window.innerWidth) - Math.max(rect.left, 0);
         const height = Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0);
         if (width <= 1 || height <= 1) return 0;
         return width * height;
+    };
+
+    // TipTap/ProseMirror (grok.com) often gives the editor itself no box.
+    // The visible shell is the parent. Use that area, but never the page.
+    const fieldArea = (element: HTMLElement): number => {
+        const own = visibleArea(element);
+        if (own > 0) return own;
+        let parent = element.parentElement;
+        for (let i = 0; i < 4 && parent; i++) {
+            if (parent === document.body || parent === document.documentElement) break;
+            const area = visibleArea(parent);
+            if (area > 0) return area;
+            parent = parent.parentElement;
+        }
+        return 0;
+    };
+
+    const isComposer = (element: HTMLElement): boolean => {
+        if (element.matches(
+            ".ProseMirror, .tiptap, [data-lexical-editor='true'], [data-testid='chat-input'], [data-testid*='compose']",
+        )) return true;
+        if (element.closest("[data-testid='chat-input'], [data-testid*='composer'], [data-slot='composer-host']")) {
+            return true;
+        }
+        const label = (element.getAttribute("aria-label") || "").toLowerCase();
+        return label.includes("ask") || label.includes("message") || label.includes("prompt");
     };
 
     const walk = (root: ParentNode, visit: (element: HTMLElement) => void) => {
@@ -2840,13 +2867,16 @@ function textFieldAction(mode: string): number | boolean | null {
 
     const biggest = (): HTMLElement | null => {
         let best: HTMLElement | null = null;
-        let bestArea = 0;
+        let bestScore = 0;
         walk(document, element => {
             if (!isLeafField(element)) return;
-            const area = visibleArea(element);
-            if (area > bestArea) {
+            const area = fieldArea(element);
+            if (area <= 0) return;
+            // A real composer beats a bigger contenteditable that is not the input.
+            const score = area + (isComposer(element) ? 1_000_000_000 : 0);
+            if (score > bestScore) {
                 best = element;
-                bestArea = area;
+                bestScore = score;
             }
         });
         return best;
@@ -2873,14 +2903,41 @@ function textFieldAction(mode: string): number | boolean | null {
 
     const activate = (element: HTMLElement) => {
         element.scrollIntoView({ block: "nearest", inline: "nearest" });
+        const editor = (element as HTMLElement & {
+            editor?: { commands?: { focus?: (pos?: string) => boolean } };
+        }).editor;
+        if (editor?.commands?.focus) {
+            editor.commands.focus("end");
+            return;
+        }
         element.focus();
-        element.click();
+        if ("isContentEditable" in element && element.isContentEditable) {
+            const selection = window.getSelection();
+            if (selection) {
+                const range = document.createRange();
+                range.selectNodeContents(element);
+                range.collapse(false);
+                selection.removeAllRanges();
+                selection.addRange(range);
+            }
+        }
+        const rect = element.getBoundingClientRect();
+        const point = {
+            bubbles: true,
+            cancelable: true,
+            clientX: rect.left + Math.min(24, Math.max(rect.width / 2, 0)),
+            clientY: rect.top + Math.min(16, Math.max(rect.height / 2, 0)),
+            view: window,
+        };
+        element.dispatchEvent(new MouseEvent("mousedown", point));
+        element.dispatchEvent(new MouseEvent("mouseup", point));
+        element.dispatchEvent(new MouseEvent("click", point));
     };
 
     if (mode === "watch") return true;
     if (mode === "largest") {
         const element = biggest();
-        return element ? visibleArea(element) : null;
+        return element ? fieldArea(element) : null;
     }
     if (mode === "focus-largest") {
         const element = biggest();
