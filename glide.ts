@@ -544,87 +544,263 @@ async function focusLargestScrollable(
 }
 
 // Move between scrollable elements by position.
-// ) starts at the leftmost when nothing scrollable is focused, then moves right.
-// ( starts at the rightmost, then moves left. Same left edge goes top to bottom.
+// ) moves right, ( moves left, and either end wraps around.
+// With nothing scrollable focused, ) starts at the far left and ( at the far right.
+// A focused text field is the exception: start on the side of that field
+// instead of the far edge. Outlook keeps its panes in frames and often
+// does not use overflow:auto, so those panes are included too.
 //Source: Grok
 async function focusScrollableSide(
     tab_id: number,
     direction: 1 | -1,
 ): Promise<void> {
-    let result = "none";
+    type ScrollItem = {
+        frameId: number;
+        id: string;
+        left: number;
+        top: number;
+        right: number;
+        current: boolean;
+    };
+    type FrameReport = {
+        items: Array<Omit<ScrollItem, "frameId">>;
+        anchor: { left: number; right: number } | null;
+    };
+
+    let frames: Array<{ frameId: number; result?: FrameReport }> = [];
     try {
-        result = await glide.content.execute((direction: number) => {
-            const scrollable = (element: HTMLElement): boolean => {
-                const style = getComputedStyle(element);
-                const overflow = style.overflowY;
-                if (overflow !== "auto" && overflow !== "scroll" && overflow !== "overlay") {
-                    return false;
+        const results = await browser.scripting.executeScript({
+            target: { tabId: tab_id, allFrames: true },
+            func: (): FrameReport => {
+                const offset = { x: 0, y: 0 };
+                try {
+                    let view: Window = window;
+                    while (view.frameElement && view.parent && view.parent !== view) {
+                        const rect = view.frameElement.getBoundingClientRect();
+                        offset.x += rect.left;
+                        offset.y += rect.top;
+                        view = view.parent;
+                    }
+                } catch {
+                    // A cross-origin frame has no position. Keep its own origin.
                 }
-                if (style.display === "none" || style.visibility === "hidden") return false;
-                const rect = element.getBoundingClientRect();
-                if (rect.width < 8 || rect.height < 40) return false;
-                return element.scrollHeight > element.clientHeight + 1;
-            };
 
-            const walk = (root: ParentNode, visit: (element: HTMLElement) => void) => {
-                for (const node of root.querySelectorAll("*")) {
-                    const element = node as HTMLElement;
-                    visit(element);
-                    if (element.shadowRoot) walk(element.shadowRoot, visit);
+                const box = (element: HTMLElement) => {
+                    const rect = element.getBoundingClientRect();
+                    return {
+                        left: rect.left + offset.x,
+                        top: rect.top + offset.y,
+                        right: rect.right + offset.x,
+                        width: rect.width,
+                        height: rect.height,
+                    };
+                };
+
+                const hidden = (element: HTMLElement) => {
+                    const style = getComputedStyle(element);
+                    return style.display === "none" || style.visibility === "hidden" || style.opacity === "0";
+                };
+
+                const scrollable = (element: HTMLElement): boolean => {
+                    if (hidden(element)) return false;
+                    const style = getComputedStyle(element);
+                    const overflow = style.overflowY;
+                    if (overflow !== "auto" && overflow !== "scroll" && overflow !== "overlay") {
+                        return false;
+                    }
+                    const rect = box(element);
+                    if (rect.width < 8 || rect.height < 40) return false;
+                    return element.scrollHeight > element.clientHeight + 1;
+                };
+
+                const walk = (root: ParentNode, visit: (element: HTMLElement) => void) => {
+                    for (const node of root.querySelectorAll("*")) {
+                        const element = node as HTMLElement;
+                        visit(element);
+                        if (element.shadowRoot) walk(element.shadowRoot, visit);
+                    }
+                };
+
+                const clearMarks = (root: ParentNode) => {
+                    for (const node of root.querySelectorAll("*")) {
+                        const element = node as HTMLElement;
+                        if (element.hasAttribute("data-glide-scroll")) {
+                            element.removeAttribute("data-glide-scroll");
+                        }
+                        if (element.shadowRoot) clearMarks(element.shadowRoot);
+                    }
+                };
+                clearMarks(document);
+
+                const found: HTMLElement[] = [];
+                walk(document, element => {
+                    if (scrollable(element)) found.push(element);
+                });
+
+                // Outlook's folder, message, and reading panes are often just
+                // large regions, sometimes inside a frame, with no overflow.
+                if (!found.length) {
+                    const pane = (element: HTMLElement): boolean => {
+                        if (hidden(element)) return false;
+                        const rect = box(element);
+                        if (rect.width < 160 || rect.height < 160) return false;
+                        const role = element.getAttribute("role");
+                        if (role === "main" || role === "navigation" || role === "list" || role === "listbox" || role === "region") {
+                            return true;
+                        }
+                        const style = getComputedStyle(element);
+                        const clips = style.overflowY !== "visible" || style.overflowX !== "visible";
+                        return clips && (
+                            element.scrollHeight > element.clientHeight + 1 ||
+                            element.scrollWidth > element.clientWidth + 1
+                        );
+                    };
+                    walk(document, element => {
+                        if (pane(element)) found.push(element);
+                    });
+                    for (let i = found.length - 1; i >= 0; i--) {
+                        const element = found[i];
+                        if (element && found.some(other => other !== element && element.contains(other))) {
+                            found.splice(i, 1);
+                        }
+                    }
                 }
-            };
 
-            const found: HTMLElement[] = [];
-            walk(document, element => {
-                if (scrollable(element)) found.push(element);
-            });
-            if (!found.length) return "none";
+                found.sort((a, b) => {
+                    const ar = box(a);
+                    const br = box(b);
+                    return ar.left - br.left || ar.top - br.top;
+                });
 
-            found.sort((a, b) => {
-                const ar = a.getBoundingClientRect();
-                const br = b.getBoundingClientRect();
-                return ar.left - br.left || ar.top - br.top;
-            });
+                found.forEach((element, index) => {
+                    element.dataset.glideScroll = String(index);
+                });
 
-            const deepActive = (): Element | null => {
-                let node: Element | null = document.activeElement;
-                while (node?.shadowRoot?.activeElement) node = node.shadowRoot.activeElement;
-                return node;
-            };
+                const deepActive = (): Element | null => {
+                    let node: Element | null = document.activeElement;
+                    while (node?.shadowRoot?.activeElement) node = node.shadowRoot.activeElement;
+                    return node;
+                };
 
-            let current: HTMLElement | null = null;
-            let node: Node | null = deepActive();
-            while (node) {
-                if (node instanceof HTMLElement && found.includes(node)) {
-                    current = node;
-                    break;
+                const textField = (element: Element | null): element is HTMLElement => {
+                    if (!element || element.nodeType !== 1) return false;
+                    const tag = element.tagName;
+                    if (tag === "TEXTAREA") return true;
+                    if (tag === "INPUT") {
+                        const type = ((element as HTMLInputElement).type || "text").toLowerCase();
+                        return !["button", "checkbox", "radio", "submit", "reset", "file", "hidden", "image", "range", "color"].includes(type);
+                    }
+                    return (element as HTMLElement).isContentEditable;
+                };
+
+                const active = deepActive();
+                let anchor: FrameReport["anchor"] = null;
+                let currentId: string | null = null;
+                if (textField(active) && document.hasFocus()) {
+                    const rect = box(active);
+                    anchor = { left: rect.left, right: rect.right };
+                } else if (document.hasFocus()) {
+                    let node: Node | null = active;
+                    while (node) {
+                        if (node.nodeType === 1 && found.includes(node as HTMLElement)) {
+                            currentId = (node as HTMLElement).dataset.glideScroll ?? null;
+                            break;
+                        }
+                        if (node.nodeType === 11) {
+                            node = (node as ShadowRoot).host;
+                            continue;
+                        }
+                        node = node.parentNode;
+                    }
                 }
-                if (node instanceof ShadowRoot) {
-                    node = node.host;
-                    continue;
-                }
-                node = node.parentNode;
-            }
 
-            const index = current ? found.indexOf(current) : -1;
-            const next = index === -1
-                ? (direction > 0 ? 0 : found.length - 1)
-                : index + direction;
-            if (next < 0 || next >= found.length) return direction > 0 ? "right" : "left";
-
-            const choice = found[next];
-            if (!choice) return "none";
-            if (!choice.hasAttribute("tabindex")) choice.tabIndex = -1;
-            choice.scrollIntoView({ block: "nearest", inline: "nearest" });
-            choice.focus({ preventScroll: true });
-            return "ok";
-        }, { tab_id, args: [direction] });
+                return {
+                    items: found.map(element => {
+                        const rect = box(element);
+                        return {
+                            id: element.dataset.glideScroll ?? "",
+                            left: rect.left,
+                            top: rect.top,
+                            right: rect.right,
+                            current: element.dataset.glideScroll === currentId,
+                        };
+                    }),
+                    anchor,
+                };
+            },
+        });
+        frames = results.map(result => ({
+            frameId: result.frameId ?? 0,
+            result: result.result as FrameReport | undefined,
+        }));
     } catch {
-        result = "none";
+        console.log("No scrollable element");
+        return;
     }
-    if (result === "none") console.log("No scrollable element");
-    else if (result === "right") console.log("No scrollable to the right");
-    else if (result === "left") console.log("No scrollable to the left");
+
+    const items: ScrollItem[] = [];
+    let anchor: { left: number; right: number } | null = null;
+    for (const frame of frames) {
+        if (!frame.result) continue;
+        if (frame.result.anchor) anchor = frame.result.anchor;
+        for (const item of frame.result.items) {
+            items.push({ ...item, frameId: frame.frameId });
+        }
+    }
+    if (!items.length) {
+        console.log("No scrollable element");
+        return;
+    }
+
+    items.sort((a, b) => a.left - b.left || a.top - b.top);
+    const current = items.findIndex(item => item.current);
+    let index: number;
+    if (anchor) {
+        if (direction > 0) {
+            const next = items.findIndex(item => item.left >= anchor.right - 8);
+            index = next === -1 ? 0 : next;
+        } else {
+            let previous = -1;
+            for (let i = 0; i < items.length; i++) {
+                const item = items[i];
+                if (item && item.right <= anchor.left + 8) previous = i;
+            }
+            index = previous === -1 ? items.length - 1 : previous;
+        }
+    } else if (current !== -1) {
+        index = (current + direction + items.length) % items.length;
+    } else {
+        index = direction > 0 ? 0 : items.length - 1;
+    }
+
+    const choice = items[index];
+    if (!choice) return;
+    try {
+        await browser.scripting.executeScript({
+            target: { tabId: tab_id, frameIds: [choice.frameId] },
+            func: (id: string) => {
+                const visit = (root: ParentNode): HTMLElement | null => {
+                    const marked = root.querySelector<HTMLElement>(`[data-glide-scroll="${id}"]`);
+                    if (marked) return marked;
+                    for (const node of root.querySelectorAll("*")) {
+                        const host = node as HTMLElement;
+                        if (!host.shadowRoot) continue;
+                        const found = visit(host.shadowRoot);
+                        if (found) return found;
+                    }
+                    return null;
+                };
+                const element = visit(document);
+                if (!element) return;
+                if (!element.hasAttribute("tabindex")) element.tabIndex = -1;
+                element.scrollIntoView({ block: "nearest", inline: "nearest" });
+                element.focus({ preventScroll: true });
+            },
+            args: [choice.id],
+        });
+    } catch {
+        console.log("No scrollable element");
+    }
 }
 
 //9. Most recently used tab
@@ -4684,6 +4860,19 @@ glide.autocmds.create("UrlEnter", /./, ({ url, tab_id }) => {
             description: binding.description,
         });
     }
+
+    // ( and ) are global. Re-bind them here so an Outlook UrlEnter cannot
+    // leave the old region keys, or a safeDel of those keys, in place.
+    glide.keymaps.set("normal", ")", ({ tab_id }) =>
+        focusScrollableSide(tab_id, 1),
+    {
+        description: "Focus the next scrollable element to the right",
+    });
+    glide.keymaps.set("normal", "(", ({ tab_id }) =>
+        focusScrollableSide(tab_id, -1),
+    {
+        description: "Focus the next scrollable element to the left",
+    });
 });
 
 // Already on Outlook when the config loads: UrlEnter will not fire again.
