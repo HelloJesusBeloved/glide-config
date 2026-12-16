@@ -511,7 +511,7 @@ bind prefix, so that key has no jump chord.
 | Key | Action | View in <code>glide.ts</code> |
 |---|---|---|
 | `<leader>h` / `<leader>l` | Go back / forward in history | [L2043](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2043) / [L2046](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2046) |
-| `<leader>o` / `<leader>i` | Jump back / forward in the jumplist | [L2056](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2056) / [L2059](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2059) |
+| `<leader>o` / `<leader>i` | Jump back / forward through visited tabs, including other windows | (updated) |
 | `=` / `-` | Zoom in / out | [L2067](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2067) / [L2073](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2073) |
 | `yl` | Yank the current tab URL | [L2081](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2081) |
 | `<C-l>` | Focus the URL bar in Insert mode | [L2121](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2121) |

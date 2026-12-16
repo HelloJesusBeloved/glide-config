@@ -3234,15 +3234,135 @@ glide.keymaps.set("normal", "<leader>l", "forward", {
 });
 
 //Re-map <C-o> and <C-i> to <leader>o and <leader>i
-//Source: Me qc
+//Source: Me qc (list: Grok)
+//
+// Glide's jumplist only stores a tab id and calls tabs.update. That
+// activates a tab inside its own window but leaves the window behind,
+// so a jump into a mini window or a new window looks like a no-op and
+// the next press skips a stop. It also drops the tab you started on,
+// and a missed activation event can swallow the next real switch.
+// This list remembers the window too, records the tab you came from,
+// and focuses that window on the way back.
 //1. Remove og <C-o> and <C-i> mapping
 safeDel("normal", "<C-o>");
 safeDel("normal", "<C-i>");
+
+type JumpEntry = { tabId: number; windowId: number };
+type JumpList = {
+    entries: JumpEntry[];
+    index: number;
+    jumping: boolean;
+    focusTimer?: ReturnType<typeof setTimeout>;
+    onActivated?: (info: { tabId: number; windowId: number; previousTabId?: number }) => void;
+    onFocusChanged?: (windowId: number) => void;
+};
+
+const jumpList: JumpList = ((globalThis as typeof globalThis & { __glideJumpList?: JumpList }).__glideJumpList ??= {
+    entries: [],
+    index: -1,
+    jumping: false,
+});
+
+function jumpMax(): number {
+    const max = (glide.o as { jumplist_max_entries?: number }).jumplist_max_entries;
+    return typeof max === "number" && max > 0 ? max : 100;
+}
+
+function jumpNote(tabId: number, windowId: number): void {
+    if (jumpList.jumping) return;
+    const current = jumpList.entries[jumpList.index];
+    if (current?.tabId === tabId) {
+        current.windowId = windowId;
+        return;
+    }
+    if (jumpList.index < jumpList.entries.length - 1) {
+        jumpList.entries.splice(jumpList.index + 1);
+    }
+    jumpList.entries.push({ tabId, windowId });
+    jumpList.index = jumpList.entries.length - 1;
+    const max = jumpMax();
+    if (jumpList.entries.length > max) {
+        const overflow = jumpList.entries.length - max;
+        jumpList.entries.splice(0, overflow);
+        jumpList.index -= overflow;
+    }
+}
+
+if (jumpList.onActivated) browser.tabs.onActivated.removeListener(jumpList.onActivated);
+jumpList.onActivated = info => {
+    if (jumpList.entries.length === 0 && info.previousTabId != null && info.previousTabId !== info.tabId) {
+        jumpList.entries.push({ tabId: info.previousTabId, windowId: info.windowId });
+        jumpList.index = 0;
+    }
+    jumpNote(info.tabId, info.windowId);
+};
+browser.tabs.onActivated.addListener(jumpList.onActivated);
+
+// Clicking a window that is already showing its tab does not activate
+// a tab, so onActivated never fires. Record it once the click settles,
+// after any tab activation from the same click has already been stored.
+if (jumpList.onFocusChanged) browser.windows.onFocusChanged.removeListener(jumpList.onFocusChanged);
+jumpList.onFocusChanged = windowId => {
+    if (windowId === browser.windows.WINDOW_ID_NONE || jumpList.jumping) return;
+    clearTimeout(jumpList.focusTimer);
+    jumpList.focusTimer = setTimeout(() => {
+        if (jumpList.jumping) return;
+        void browser.tabs.query({ active: true, windowId }).then(tabs => {
+            const tab = tabs[0];
+            if (tab?.id != null) jumpNote(tab.id, windowId);
+        }).catch(() => undefined);
+    }, 50);
+};
+browser.windows.onFocusChanged.addListener(jumpList.onFocusChanged);
+
+if (jumpList.entries.length === 0) {
+    void browser.tabs.query({ active: true, currentWindow: true }).then(tabs => {
+        const tab = tabs[0];
+        if (!tab?.id || jumpList.entries.length !== 0) return;
+        jumpList.entries.push({ tabId: tab.id, windowId: tab.windowId ?? 0 });
+        jumpList.index = 0;
+    }).catch(() => undefined);
+}
+
+async function jumpTo(entry: JumpEntry): Promise<boolean> {
+    const tab = await browser.tabs.get(entry.tabId).catch(() => null);
+    if (!tab?.id) return false;
+    jumpList.jumping = true;
+    clearTimeout(jumpList.focusTimer);
+    try {
+        const windowId = tab.windowId ?? entry.windowId;
+        if (windowId != null) {
+            await browser.windows.update(windowId, { focused: true }).catch(() => undefined);
+        }
+        if (!tab.active) await browser.tabs.update(tab.id, { active: true });
+        return true;
+    } finally {
+        setTimeout(() => {
+            jumpList.jumping = false;
+        }, 200);
+    }
+}
+
+async function jumpMove(delta: number): Promise<void> {
+    if (!jumpList.entries.length) return;
+    while (true) {
+        const next = jumpList.index + delta;
+        if (next < 0 || next >= jumpList.entries.length) return;
+        jumpList.index = next;
+        const entry = jumpList.entries[next];
+        if (entry && await jumpTo(entry)) return;
+    }
+}
+
 //2. Add new <leader>o mapping
-glide.keymaps.set("normal", "<leader>o", "jumplist_back", {
+glide.keymaps.set("normal", "<leader>o", () => {
+    void jumpMove(-1);
+}, {
     description: "Jump back in jumplist",
 });
-glide.keymaps.set("normal", "<leader>i", "jumplist_forward", {
+glide.keymaps.set("normal", "<leader>i", () => {
+    void jumpMove(1);
+}, {
     description: "Jump forward in jumplist",
 });
 
