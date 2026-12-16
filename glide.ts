@@ -782,6 +782,69 @@ async function focusScrollableSide(
                     // Keep the stops already found.
                 }
 
+                // A full-page scroller between two real columns, like Grok's
+                // chat and the file panel, is just their wrapper. Drop it
+                // when a narrower column is already in the list.
+                const vw = window.innerWidth || document.documentElement.clientWidth || 1200;
+                const vh = window.innerHeight || 800;
+                const narrower = found.some(element => box(element).width < vw * 0.72);
+                for (let i = found.length - 1; i >= 0; i--) {
+                    const element = found[i];
+                    if (!element) continue;
+                    const holdsColumn = found.some(other => {
+                        if (other === element || !element.contains(other)) return false;
+                        const rect = box(other);
+                        return rect.width > 100 && rect.height > vh * 0.3;
+                    });
+                    const pageWide = narrower && box(element).width > vw * 0.8;
+                    if (holdsColumn || pageWide) found.splice(i, 1);
+                }
+
+                // The open email sits to the right of the message list. Add
+                // that region even when it is not an overflow box.
+                try {
+                    const lists = found.filter(element =>
+                        element.getAttribute("role") === "listbox" ||
+                        element.getAttribute("role") === "grid" ||
+                        element.querySelector('[role="listbox"], [role="option"]') != null
+                    );
+                    for (const list of lists) {
+                        const edge = box(list).right;
+                        const righties: HTMLElement[] = [];
+                        walk(document, element => {
+                            if (element === list || list.contains(element) || element.contains(list)) return;
+                            if (hidden(element)) return;
+                            const rect = box(element);
+                            if (rect.left < edge - 16) return;
+                            if (rect.width < 200 || rect.width > vw * 0.8) return;
+                            if (rect.height < vh * 0.4 || rect.top > vh * 0.35) return;
+                            righties.push(element);
+                        });
+                        const leaves = righties.filter(element =>
+                            !righties.some(other => other !== element && element.contains(other))
+                        );
+                        let best: HTMLElement | null = null;
+                        let bestArea = 0;
+                        for (const leaf of leaves) {
+                            const rect = box(leaf);
+                            const area = rect.width * rect.height;
+                            if (area > bestArea) {
+                                best = leaf;
+                                bestArea = area;
+                            }
+                        }
+                        if (!best || found.includes(best)) continue;
+                        const br = box(best);
+                        const same = found.some(element => {
+                            const rect = box(element);
+                            return Math.abs(rect.left - br.left) < 36 && Math.abs(rect.width - br.width) < 48;
+                        });
+                        if (!same) found.push(best);
+                    }
+                } catch {
+                    // The stops already collected still work.
+                }
+
                 found.sort((a, b) => {
                     const ar = box(a);
                     const br = box(b);
@@ -1067,7 +1130,21 @@ async function focusScrollableSide(
                     }
                 }
 
-                focusNode(element);
+                let scroller = element;
+                let room = element.scrollHeight - element.clientHeight;
+                walk(element, node => {
+                    if (hidden(node) || node.clientHeight < 80) return;
+                    const rect = node.getBoundingClientRect();
+                    if (rect.left < pane.left - 4 || rect.right > pane.right + 12) return;
+                    const overflow = getComputedStyle(node).overflowY;
+                    if (overflow !== "auto" && overflow !== "scroll" && overflow !== "overlay" && overflow !== "hidden") return;
+                    const extra = node.scrollHeight - node.clientHeight;
+                    if (extra > room) {
+                        scroller = node;
+                        room = extra;
+                    }
+                });
+                focusNode(scroller);
             },
             args: [choice.id],
         });
