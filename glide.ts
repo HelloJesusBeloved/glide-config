@@ -452,87 +452,95 @@ async function getVisualWordCorrection(
 }
 
 
-//8. Focus the largest scrollable element on the page
-// Used by Safe Enter after sending a prompt so j/k scroll the chat view.
+//8. Focus a scrollable element on the page.
+// Used by e, E, and Safe Enter so j/k scroll the chat view.
 // A div with no tabindex reports tabIndex -1, and -1 is truthy, so
 // `tabIndex ||= -1` never writes the attribute and focus() is a no-op.
-// Prefer the scroller that holds the conversation, not a sidebar.
+// e prefers the scroller that holds the conversation. E is the next
+// largest scrollable that is not that one.
 //Source: ChatGPT (tabindex and conversation scroller: Grok)
 async function focusLargestScrollable(
     tab_id: number,
+    rank = 1,
 ): Promise<void> {
-    await glide.content.execute(() => {
-        const scrollable = (element: HTMLElement): boolean => {
-            const style = getComputedStyle(element);
-            const overflow = style.overflowY;
-            if (overflow !== "auto" && overflow !== "scroll" && overflow !== "overlay") {
-                return false;
-            }
-            if (style.display === "none" || style.visibility === "hidden") return false;
-            return element.scrollHeight > element.clientHeight + 1 && element.clientHeight > 40;
-        };
-
-        const walk = (root: ParentNode, visit: (element: HTMLElement) => void) => {
-            for (const node of root.querySelectorAll("*")) {
-                const element = node as HTMLElement;
-                visit(element);
-                if (element.shadowRoot) walk(element.shadowRoot, visit);
-            }
-        };
-
-        const messageSelector = [
-            '[id^="response-"]',
-            '[data-testid="user-message"]',
-            '[data-testid="assistant-message"]',
-            '[data-testid*="conversation-turn"]',
-            ".response-content-markdown",
-        ].join(", ");
-
-        const scrollerOf = (node: Element): HTMLElement | null => {
-            let element = node.parentElement;
-            while (element) {
-                if (scrollable(element)) return element;
-                element = element.parentElement;
-            }
-            return null;
-        };
-
-        let best: HTMLElement | null = null;
-        let bestCount = 0;
-        const seen = new Set<HTMLElement>();
-        const considerMessages = (root: ParentNode) => {
-            for (const message of root.querySelectorAll(messageSelector)) {
-                const scroller = scrollerOf(message);
-                if (!scroller || seen.has(scroller)) continue;
-                seen.add(scroller);
-                const count = scroller.querySelectorAll(messageSelector).length;
-                if (count > bestCount) {
-                    best = scroller;
-                    bestCount = count;
+    let focused = false;
+    try {
+        focused = await glide.content.execute((rank: number) => {
+            const scrollable = (element: HTMLElement): boolean => {
+                const style = getComputedStyle(element);
+                const overflow = style.overflowY;
+                if (overflow !== "auto" && overflow !== "scroll" && overflow !== "overlay") {
+                    return false;
                 }
-            }
-        };
-        considerMessages(document);
-        walk(document, element => {
-            if (element.shadowRoot) considerMessages(element.shadowRoot);
-        });
+                if (style.display === "none" || style.visibility === "hidden") return false;
+                return element.scrollHeight > element.clientHeight + 1 && element.clientHeight > 40;
+            };
 
-        if (!best) {
-            let bestArea = 0;
+            const walk = (root: ParentNode, visit: (element: HTMLElement) => void) => {
+                for (const node of root.querySelectorAll("*")) {
+                    const element = node as HTMLElement;
+                    visit(element);
+                    if (element.shadowRoot) walk(element.shadowRoot, visit);
+                }
+            };
+
+            const messageSelector = [
+                '[id^="response-"]',
+                '[data-testid="user-message"]',
+                '[data-testid="assistant-message"]',
+                '[data-testid*="conversation-turn"]',
+                ".response-content-markdown",
+            ].join(", ");
+
+            const scrollerOf = (node: Element): HTMLElement | null => {
+                let element = node.parentElement;
+                while (element) {
+                    if (scrollable(element)) return element;
+                    element = element.parentElement;
+                }
+                return null;
+            };
+
+            let conversation: HTMLElement | null = null;
+            let bestCount = 0;
+            const seen = new Set<HTMLElement>();
+            const considerMessages = (root: ParentNode) => {
+                for (const message of root.querySelectorAll(messageSelector)) {
+                    const scroller = scrollerOf(message);
+                    if (!scroller || seen.has(scroller)) continue;
+                    seen.add(scroller);
+                    const count = scroller.querySelectorAll(messageSelector).length;
+                    if (count > bestCount) {
+                        conversation = scroller;
+                        bestCount = count;
+                    }
+                }
+            };
+            considerMessages(document);
             walk(document, element => {
-                if (!scrollable(element)) return;
-                const area = element.clientWidth * element.clientHeight;
-                if (area > bestArea) {
-                    bestArea = area;
-                    best = element;
-                }
+                if (element.shadowRoot) considerMessages(element.shadowRoot);
             });
-        }
 
-        if (!best) return;
-        if (!best.hasAttribute("tabindex")) best.tabIndex = -1;
-        best.focus({ preventScroll: true });
-    }, { tab_id });
+            const ranked: HTMLElement[] = [];
+            walk(document, element => {
+                if (scrollable(element)) ranked.push(element);
+            });
+            ranked.sort((a, b) =>
+                (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight));
+
+            const primary = conversation ?? ranked[0] ?? null;
+            const choice = rank <= 1
+                ? primary
+                : ranked.filter(element => element !== primary)[rank - 2] ?? null;
+            if (!choice) return false;
+            if (!choice.hasAttribute("tabindex")) choice.tabIndex = -1;
+            choice.focus({ preventScroll: true });
+            return true;
+        }, { tab_id, args: [rank] });
+    } catch {
+        focused = false;
+    }
+    if (!focused && rank > 1) console.log("No second scrollable element");
 }
 
 //9. Most recently used tab
@@ -2644,11 +2652,17 @@ if (["win", "macosx", "linux"].includes(glide.ctx.os)) {
 }
 
 
-//11. Focus the largest scrollable element on the page
-//Source: ChatGPT
+//11. Focus the largest scrollable element on the page.
+// E is the next largest. Neither key is a Glide default.
+//Source: ChatGPT (E: Grok)
 glide.keymaps.set("normal", "e", ({ tab_id }) =>
     focusLargestScrollable(tab_id),
 );
+glide.keymaps.set("normal", "E", ({ tab_id }) =>
+    focusLargestScrollable(tab_id, 2),
+{
+    description: "Focus the second largest scrollable element",
+});
 
 
 //12. 1dn / 1di / 1dd - Insert a date stamp into the focused text field
@@ -3024,33 +3038,70 @@ async function watchTextFields(tabId: number): Promise<void> {
     }
 }
 
-async function focusLargestTextField(tabId: number): Promise<boolean> {
-    const frames = await textFieldFrames(tabId, "largest");
-    let winner: { frameId: number; area: number } | null = null;
-    for (const frame of frames) {
-        const area = typeof frame.result === "number" ? frame.result : 0;
-        if (area > 0 && (!winner || area > winner.area)) {
-            winner = { frameId: frame.frameId, area };
+async function focusLargestTextField(tabId: number): Promise<boolean | "hint"> {
+    try {
+        const frames = await textFieldFrames(tabId, "largest");
+        let winner: { frameId: number; area: number } | null = null;
+        for (const frame of frames) {
+            const area = typeof frame.result === "number" ? frame.result : 0;
+            if (area > 0 && (!winner || area > winner.area)) {
+                winner = { frameId: frame.frameId, area };
+            }
         }
+        if (!winner) return false;
+        const focused = await textFieldFrames(tabId, "focus-largest", winner.frameId);
+        return focused.some(frame => frame.result === true);
+    } catch {
+        // resource:// and other privileged pages reject scripting, but Glide's
+        // own hint actor can still see the field. The mappings search box is
+        // one of those.
+        focusLargestEditableByHint();
+        return "hint";
     }
-    if (!winner) return false;
-    const focused = await textFieldFrames(tabId, "focus-largest", winner.frameId);
-    return focused.some(frame => frame.result === true);
 }
 
-async function focusLastTextField(tabId: number): Promise<boolean> {
-    const frames = await textFieldFrames(tabId, "last");
-    let winner: { frameId: number; stamp: number } | null = null;
-    for (const frame of frames) {
-        const stamp = typeof frame.result === "number" ? frame.result : 0;
-        if (stamp > 0 && (!winner || stamp > winner.stamp)) {
-            winner = { frameId: frame.frameId, stamp };
+function focusLargestEditableByHint(): void {
+    glide.hints.show({
+        auto_activate: true,
+        editable: true,
+        pick: async ({ hints, content }) => {
+            if (!hints.length) return [];
+            const areas = await content.map(
+                (element) => element.offsetWidth * element.offsetHeight,
+            );
+            let biggest = hints[0];
+            let biggestArea = areas[0] ?? -1;
+            for (let i = 1; i < hints.length; i++) {
+                const area = areas[i] ?? -1;
+                const hint = hints[i];
+                if (hint && area > biggestArea) {
+                    biggest = hint;
+                    biggestArea = area;
+                }
+            }
+            return biggest ? [biggest] : [];
+        },
+    });
+}
+
+async function focusLastTextField(tabId: number): Promise<boolean | "hint"> {
+    try {
+        const frames = await textFieldFrames(tabId, "last");
+        let winner: { frameId: number; stamp: number } | null = null;
+        for (const frame of frames) {
+            const stamp = typeof frame.result === "number" ? frame.result : 0;
+            if (stamp > 0 && (!winner || stamp > winner.stamp)) {
+                winner = { frameId: frame.frameId, stamp };
+            }
         }
+        if (!winner) return focusLargestTextField(tabId);
+        const focused = await textFieldFrames(tabId, "focus-last", winner.frameId);
+        if (focused.some(frame => frame.result === true)) return true;
+        return focusLargestTextField(tabId);
+    } catch {
+        focusLargestEditableByHint();
+        return "hint";
     }
-    if (!winner) return focusLargestTextField(tabId);
-    const focused = await textFieldFrames(tabId, "focus-last", winner.frameId);
-    if (focused.some(frame => frame.result === true)) return true;
-    return focusLargestTextField(tabId);
 }
 
 glide.autocmds.create("UrlEnter", /./, ({ tab_id }) => {
@@ -3064,7 +3115,9 @@ void browser.tabs.query({}).then(tabs => {
 
 glide.keymaps.set("normal", "gi", async ({ tab_id }) => {
     try {
-        if (!await focusLargestTextField(tab_id)) {
+        const focused = await focusLargestTextField(tab_id);
+        if (focused === "hint") return;
+        if (!focused) {
             console.log("No hints found");
             return;
         }
@@ -3079,7 +3132,9 @@ glide.keymaps.set("normal", "gi", async ({ tab_id }) => {
 
 glide.keymaps.set("normal", "gI", async ({ tab_id }) => {
     try {
-        if (!await focusLastTextField(tab_id)) {
+        const focused = await focusLastTextField(tab_id);
+        if (focused === "hint") return;
+        if (!focused) {
             console.log("No hints found");
             return;
         }
@@ -3338,6 +3393,7 @@ const persistentNormalCommands = new Set([
     "k",
     "l",
     "e",
+    "E",
     "=",
     "-",
     "u",
