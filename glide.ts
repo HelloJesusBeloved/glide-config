@@ -547,8 +547,10 @@ async function focusLargestScrollable(
 // ) moves right, ( moves left, and either end wraps around.
 // With nothing scrollable focused, ) starts at the far left and ( at the far right.
 // A focused text field is the exception: start on the side of that field
-// instead of the far edge. Outlook keeps its panes in frames and often
-// does not use overflow:auto, so those panes are included too.
+// instead of the far edge. A pane that holds a list, tree, or grid gets
+// its selected item focused, so j/k move the selection and Enter opens it.
+// A pane with no items is only scrolled. Outlook keeps its panes in frames
+// and often does not use overflow:auto, so those panes are included too.
 //Source: Grok
 async function focusScrollableSide(
     tab_id: number,
@@ -792,9 +794,71 @@ async function focusScrollableSide(
                 };
                 const element = visit(document);
                 if (!element) return;
-                if (!element.hasAttribute("tabindex")) element.tabIndex = -1;
-                element.scrollIntoView({ block: "nearest", inline: "nearest" });
-                element.focus({ preventScroll: true });
+
+                const hidden = (node: HTMLElement) => {
+                    const style = getComputedStyle(node);
+                    if (style.display === "none" || style.visibility === "hidden") return true;
+                    const rect = node.getBoundingClientRect();
+                    return rect.width < 2 || rect.height < 2;
+                };
+                const walk = (root: ParentNode, visitNode: (node: HTMLElement) => void) => {
+                    for (const child of root.querySelectorAll("*")) {
+                        const node = child as HTMLElement;
+                        visitNode(node);
+                        if (node.shadowRoot) walk(node.shadowRoot, visitNode);
+                    }
+                };
+                const focusNode = (node: HTMLElement) => {
+                    if (!node.hasAttribute("tabindex")) node.tabIndex = -1;
+                    node.scrollIntoView({ block: "nearest", inline: "nearest" });
+                    node.focus({ preventScroll: true });
+                };
+
+                const widgetSelector = '[role="tree"], [role="listbox"], [role="grid"], [role="menu"], [role="list"]';
+                const itemSelector = '[role="treeitem"], [role="option"], [role="row"], [role="menuitem"], [role="listitem"]';
+                const widgets: HTMLElement[] = [];
+                if (element.matches(widgetSelector)) widgets.push(element);
+                walk(element, node => {
+                    if (node !== element && node.matches(widgetSelector)) widgets.push(node);
+                });
+
+                const pane = element.getBoundingClientRect();
+                const paneArea = Math.max(pane.width * pane.height, 1);
+                let best: { widget: HTMLElement; items: HTMLElement[] } | null = null;
+                let bestArea = 0;
+                for (const widget of widgets) {
+                    if (hidden(widget)) continue;
+                    const items: HTMLElement[] = [];
+                    walk(widget, node => {
+                        if (node.matches(itemSelector) && !hidden(node)) items.push(node);
+                    });
+                    if (items.length < 2) continue;
+                    if (widget.getAttribute("role") === "list" && !items.some(item =>
+                        item.getAttribute("aria-selected") === "true" || item.tabIndex >= 0
+                    )) continue;
+                    const rect = widget.getBoundingClientRect();
+                    const area = rect.width * rect.height;
+                    if (area < paneArea * 0.25 && rect.height < 160) continue;
+                    if (area > bestArea) {
+                        best = { widget, items };
+                        bestArea = area;
+                    }
+                }
+
+                if (best) {
+                    const selected = best.items.find(item =>
+                        item.getAttribute("aria-selected") === "true" ||
+                        item.getAttribute("aria-current") === "true" ||
+                        item.getAttribute("aria-current") === "page" ||
+                        item.tabIndex >= 0
+                    ) ?? best.items[0];
+                    if (best.widget.hasAttribute("aria-activedescendant")) focusNode(best.widget);
+                    else if (selected) focusNode(selected);
+                    else focusNode(best.widget);
+                    return;
+                }
+
+                focusNode(element);
             },
             args: [choice.id],
         });

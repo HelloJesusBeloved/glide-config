@@ -451,8 +451,8 @@ Then reload from inside Glide with `:config_reload` or `<leader>c` (this config'
 | `o` | normal | Open a new line below (fixed for web editors) | [L944](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L944) |
 | `e` | normal | Focus the largest scrollable element on the page | [L2029](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2029) |
 | `E` | normal | Focus the second largest scrollable element | (updated) |
-| `)` | normal | Focus the next scrollable element to the right. Wraps. Starts at the leftmost, or to the right of a focused text field | (updated) |
-| `(` | normal | Focus the next scrollable element to the left. Wraps. Starts at the rightmost, or to the left of a focused text field | (updated) |
+| `)` | normal | Focus the next scrollable element to the right. Wraps. A list, tree, or grid selects its current item so j/k and Enter work. Anything else scrolls | (updated) |
+| `(` | normal | Focus the next scrollable element to the left. Wraps. Same selection behavior as `)` | (updated) |
 | `z` | normal | Open the native context menu at keyboard focus (Linux) | [L2019](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2019) |
 | `j` | visual | Extend selection down one line | [L832](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L832) |
 | `k` | visual | Extend selection up one line | [L837](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L837) |
