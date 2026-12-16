@@ -454,43 +454,85 @@ async function getVisualWordCorrection(
 
 //8. Focus the largest scrollable element on the page
 // Used by Safe Enter after sending a prompt so j/k scroll the chat view.
-//Source: ChatGPT
+// A div with no tabindex reports tabIndex -1, and -1 is truthy, so
+// `tabIndex ||= -1` never writes the attribute and focus() is a no-op.
+// Prefer the scroller that holds the conversation, not a sidebar.
+//Source: ChatGPT (tabindex and conversation scroller: Grok)
 async function focusLargestScrollable(
     tab_id: number,
 ): Promise<void> {
     await glide.content.execute(() => {
-        const elements = Array.from(
-            document.querySelectorAll<HTMLElement>("*"),
-        );
+        const scrollable = (element: HTMLElement): boolean => {
+            const style = getComputedStyle(element);
+            const overflow = style.overflowY;
+            if (overflow !== "auto" && overflow !== "scroll" && overflow !== "overlay") {
+                return false;
+            }
+            if (style.display === "none" || style.visibility === "hidden") return false;
+            return element.scrollHeight > element.clientHeight + 1 && element.clientHeight > 40;
+        };
+
+        const walk = (root: ParentNode, visit: (element: HTMLElement) => void) => {
+            for (const node of root.querySelectorAll("*")) {
+                const element = node as HTMLElement;
+                visit(element);
+                if (element.shadowRoot) walk(element.shadowRoot, visit);
+            }
+        };
+
+        const messageSelector = [
+            '[id^="response-"]',
+            '[data-testid="user-message"]',
+            '[data-testid="assistant-message"]',
+            '[data-testid*="conversation-turn"]',
+            ".response-content-markdown",
+        ].join(", ");
+
+        const scrollerOf = (node: Element): HTMLElement | null => {
+            let element = node.parentElement;
+            while (element) {
+                if (scrollable(element)) return element;
+                element = element.parentElement;
+            }
+            return null;
+        };
 
         let best: HTMLElement | null = null;
-        let bestArea = 0;
-
-        for (const el of elements) {
-            const style = getComputedStyle(el);
-
-            if (
-                (style.overflowY === "auto" ||
-                 style.overflowY === "scroll") &&
-                el.scrollHeight > el.clientHeight
-            ) {
-                const area =
-                    el.clientWidth * el.clientHeight;
-
-                if (area > bestArea) {
-                    bestArea = area;
-                    best = el;
+        let bestCount = 0;
+        const seen = new Set<HTMLElement>();
+        const considerMessages = (root: ParentNode) => {
+            for (const message of root.querySelectorAll(messageSelector)) {
+                const scroller = scrollerOf(message);
+                if (!scroller || seen.has(scroller)) continue;
+                seen.add(scroller);
+                const count = scroller.querySelectorAll(messageSelector).length;
+                if (count > bestCount) {
+                    best = scroller;
+                    bestCount = count;
                 }
             }
+        };
+        considerMessages(document);
+        walk(document, element => {
+            if (element.shadowRoot) considerMessages(element.shadowRoot);
+        });
+
+        if (!best) {
+            let bestArea = 0;
+            walk(document, element => {
+                if (!scrollable(element)) return;
+                const area = element.clientWidth * element.clientHeight;
+                if (area > bestArea) {
+                    bestArea = area;
+                    best = element;
+                }
+            });
         }
 
-        if (best) {
-            best.tabIndex ||= -1;
-            best.focus();
-        }
-    }, {
-        tab_id,
-    });
+        if (!best) return;
+        if (!best.hasAttribute("tabindex")) best.tabIndex = -1;
+        best.focus({ preventScroll: true });
+    }, { tab_id });
 }
 
 //9. Most recently used tab
