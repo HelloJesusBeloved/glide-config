@@ -639,33 +639,51 @@ async function focusScrollableSide(
                     if (scrollable(element)) found.push(element);
                 });
 
-                // Outlook's folder, message, and reading panes are often just
-                // large regions, sometimes inside a frame, with no overflow.
-                if (!found.length) {
-                    const pane = (element: HTMLElement): boolean => {
-                        if (hidden(element)) return false;
-                        const rect = box(element);
-                        if (rect.width < 160 || rect.height < 160) return false;
-                        const role = element.getAttribute("role");
-                        if (role === "main" || role === "navigation" || role === "list" || role === "listbox" || role === "region") {
-                            return true;
-                        }
-                        const style = getComputedStyle(element);
-                        const clips = style.overflowY !== "visible" || style.overflowX !== "visible";
-                        return clips && (
-                            element.scrollHeight > element.clientHeight + 1 ||
-                            element.scrollWidth > element.clientWidth + 1
-                        );
-                    };
-                    walk(document, element => {
-                        if (pane(element)) found.push(element);
+                // A folder bar still counts when every folder fits, so it
+                // never overflows. Keep it even if another pane does scroll.
+                const itemSelector = '[role="treeitem"], [role="option"], [role="row"], [role="menuitem"], [role="listitem"]';
+                const countMatches = (root: ParentNode, selector: string) => {
+                    let count = 0;
+                    walk(root, element => {
+                        if (element.matches(selector) && !hidden(element)) count++;
                     });
-                    for (let i = found.length - 1; i >= 0; i--) {
-                        const element = found[i];
-                        if (element && found.some(other => other !== element && element.contains(other))) {
-                            found.splice(i, 1);
-                        }
-                    }
+                    return count;
+                };
+                const rowCount = (root: ParentNode) => {
+                    let count = 0;
+                    walk(root, element => {
+                        const tag = element.tagName;
+                        if (tag !== "BUTTON" && tag !== "A") return;
+                        if (hidden(element)) return;
+                        const rect = box(element);
+                        if (rect.height >= 18 && rect.height <= 72 && rect.width >= 32) count++;
+                    });
+                    return count;
+                };
+                const bars: HTMLElement[] = [];
+                walk(document, element => {
+                    if (hidden(element)) return;
+                    const rect = box(element);
+                    if (rect.width < 36 || rect.height < 64) return;
+                    const role = element.getAttribute("role");
+                    const list = role === "tree" || role === "listbox" || role === "grid" || role === "menu" || role === "list" || role === "navigation";
+                    if (!list) return;
+                    const items = countMatches(element, itemSelector);
+                    if (items >= 2 || (role === "navigation" && rowCount(element) >= 4)) bars.push(element);
+                });
+                for (let i = bars.length - 1; i >= 0; i--) {
+                    const bar = bars[i];
+                    if (bar && bars.some(other => other !== bar && other.contains(bar))) bars.splice(i, 1);
+                }
+                for (const bar of bars) {
+                    if (!bar || found.includes(bar)) continue;
+                    const br = box(bar);
+                    const covered = found.some(element => {
+                        if (!element.contains(bar)) return false;
+                        const er = box(element);
+                        return Math.abs(er.left - br.left) < 48 && er.width < br.width * 2 + 80;
+                    });
+                    if (!covered) found.push(bar);
                 }
 
                 found.sort((a, b) => {
@@ -814,7 +832,7 @@ async function focusScrollableSide(
                     node.focus({ preventScroll: true });
                 };
 
-                const widgetSelector = '[role="tree"], [role="listbox"], [role="grid"], [role="menu"], [role="list"]';
+                const widgetSelector = '[role="tree"], [role="listbox"], [role="grid"], [role="menu"], [role="list"], [role="navigation"]';
                 const itemSelector = '[role="treeitem"], [role="option"], [role="row"], [role="menuitem"], [role="listitem"]';
                 const widgets: HTMLElement[] = [];
                 if (element.matches(widgetSelector)) widgets.push(element);
@@ -822,40 +840,79 @@ async function focusScrollableSide(
                     if (node !== element && node.matches(widgetSelector)) widgets.push(node);
                 });
 
-                const pane = element.getBoundingClientRect();
-                const paneArea = Math.max(pane.width * pane.height, 1);
-                let best: { widget: HTMLElement; items: HTMLElement[] } | null = null;
-                let bestArea = 0;
-                for (const widget of widgets) {
-                    if (hidden(widget)) continue;
+                const collectItems = (root: ParentNode) => {
                     const items: HTMLElement[] = [];
-                    walk(widget, node => {
+                    walk(root, node => {
                         if (node.matches(itemSelector) && !hidden(node)) items.push(node);
                     });
-                    if (items.length < 2) continue;
-                    if (widget.getAttribute("role") === "list" && !items.some(item =>
+                    return items;
+                };
+
+                const pane = element.getBoundingClientRect();
+                const paneArea = Math.max(pane.width * pane.height, 1);
+                let bestItems: HTMLElement[] = [];
+                let bestScore = 0;
+                for (const widget of widgets) {
+                    if (hidden(widget)) continue;
+                    const widgetItems = collectItems(widget);
+                    if (widget.getAttribute("role") === "list" && !widgetItems.some(item =>
                         item.getAttribute("aria-selected") === "true" || item.tabIndex >= 0
                     )) continue;
+                    if (widgetItems.length < 2) continue;
                     const rect = widget.getBoundingClientRect();
                     const area = rect.width * rect.height;
-                    if (area < paneArea * 0.25 && rect.height < 160) continue;
-                    if (area > bestArea) {
-                        best = { widget, items };
-                        bestArea = area;
+                    if (area < paneArea * 0.2 && rect.height < 80) continue;
+                    const selected = widgetItems.some(item =>
+                        item.getAttribute("aria-selected") === "true" ||
+                        item.getAttribute("aria-current") === "true" ||
+                        item.getAttribute("aria-current") === "page"
+                    );
+                    const score = area + (selected ? paneArea : 0);
+                    if (score > bestScore) {
+                        bestItems = widgetItems;
+                        bestScore = score;
                     }
                 }
 
-                if (best) {
-                    const selected = best.items.find(item =>
+                if (bestItems.length < 2) {
+                    const rows: HTMLElement[] = [];
+                    walk(element, node => {
+                        const tag = node.tagName;
+                        if (tag !== "BUTTON" && tag !== "A") return;
+                        if (hidden(node)) return;
+                        const rect = node.getBoundingClientRect();
+                        if (rect.height >= 18 && rect.height <= 72 && rect.width >= 32) rows.push(node);
+                    });
+                    if (rows.length >= 4) bestItems = rows;
+                }
+
+                if (bestItems.length >= 2) {
+                    bestItems.sort((a, b) => {
+                        const ar = a.getBoundingClientRect();
+                        const br = b.getBoundingClientRect();
+                        return ar.top - br.top || ar.left - br.left;
+                    });
+                    walk(element, node => {
+                        if (!node.hasAttribute("data-glide-item")) return;
+                        node.removeAttribute("data-glide-item");
+                        node.style.removeProperty("outline");
+                        node.style.removeProperty("outline-offset");
+                    });
+                    bestItems.forEach((item, index) => {
+                        item.dataset.glideItem = String(index);
+                    });
+                    const selected = bestItems.find(item =>
                         item.getAttribute("aria-selected") === "true" ||
                         item.getAttribute("aria-current") === "true" ||
                         item.getAttribute("aria-current") === "page" ||
                         item.tabIndex >= 0
-                    ) ?? best.items[0];
-                    if (best.widget.hasAttribute("aria-activedescendant")) focusNode(best.widget);
-                    else if (selected) focusNode(selected);
-                    else focusNode(best.widget);
-                    return;
+                    ) ?? bestItems[0];
+                    if (selected) {
+                        selected.style.setProperty("outline", "2px solid #0f6cbd", "important");
+                        selected.style.setProperty("outline-offset", "-2px", "important");
+                        focusNode(selected);
+                        return;
+                    }
                 }
 
                 focusNode(element);
@@ -2999,6 +3056,99 @@ glide.keymaps.set("normal", "(", ({ tab_id }) =>
     focusScrollableSide(tab_id, -1),
 {
     description: "Focus the next scrollable element to the left",
+});
+
+// j/k move the folder or message selection when one is active.
+// Otherwise they stay the normal down/up keys. Enter opens that item.
+async function paneItemCommand(
+    tab_id: number,
+    command: "move" | "open",
+    direction = 0,
+): Promise<boolean> {
+    try {
+        const results = await browser.scripting.executeScript({
+            target: { tabId: tab_id, allFrames: true },
+            func: (command: string, direction: number) => {
+                if (!document.hasFocus()) return false;
+                let active: Element | null = document.activeElement;
+                while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+                let node: Node | null = active;
+                let item: HTMLElement | null = null;
+                while (node) {
+                    if (node.nodeType === 1 && (node as HTMLElement).dataset.glideItem != null) {
+                        item = node as HTMLElement;
+                        break;
+                    }
+                    if (node.nodeType === 11) node = (node as ShadowRoot).host;
+                    else node = node.parentNode;
+                }
+                if (!item) return false;
+
+                let pane: HTMLElement | null = null;
+                let cursor: Node | null = item;
+                while (cursor) {
+                    if (cursor.nodeType === 1 && (cursor as HTMLElement).hasAttribute("data-glide-scroll")) {
+                        pane = cursor as HTMLElement;
+                        break;
+                    }
+                    if (cursor.nodeType === 11) cursor = (cursor as ShadowRoot).host;
+                    else cursor = cursor.parentNode;
+                }
+                if (!pane) return false;
+
+                const items: HTMLElement[] = [];
+                const walk = (root: ParentNode) => {
+                    for (const child of root.querySelectorAll("*")) {
+                        const element = child as HTMLElement;
+                        if (element.dataset.glideItem != null) items.push(element);
+                        if (element.shadowRoot) walk(element.shadowRoot);
+                    }
+                };
+                walk(pane);
+                items.sort((a, b) => Number(a.dataset.glideItem) - Number(b.dataset.glideItem));
+                if (command === "open") {
+                    item.click();
+                    return true;
+                }
+                const index = items.indexOf(item);
+                const next = items[index + direction];
+                if (!next) return true;
+                for (const entry of items) {
+                    entry.style.removeProperty("outline");
+                    entry.style.removeProperty("outline-offset");
+                }
+                next.style.setProperty("outline", "2px solid #0f6cbd", "important");
+                next.style.setProperty("outline-offset", "-2px", "important");
+                if (!next.hasAttribute("tabindex")) next.tabIndex = -1;
+                next.scrollIntoView({ block: "nearest" });
+                next.focus({ preventScroll: true });
+                return true;
+            },
+            args: [command, direction],
+        });
+        return results.some(result => result.result === true);
+    } catch {
+        return false;
+    }
+}
+
+glide.keymaps.set("normal", "j", async ({ tab_id }) => {
+    if (await paneItemCommand(tab_id, "move", 1)) return;
+    await glide.excmds.execute("caret_move down");
+}, {
+    description: "Move the selection down, or move down",
+});
+glide.keymaps.set("normal", "k", async ({ tab_id }) => {
+    if (await paneItemCommand(tab_id, "move", -1)) return;
+    await glide.excmds.execute("caret_move up");
+}, {
+    description: "Move the selection up, or move up",
+});
+glide.keymaps.set("normal", "<Enter>", async ({ tab_id }) => {
+    if (await paneItemCommand(tab_id, "open")) return;
+    await glide.keys.send("<Enter>", { skip_mappings: true });
+}, {
+    description: "Open the selected item",
 });
 
 
