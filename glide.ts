@@ -1287,31 +1287,9 @@ function mostRecentlyUsedTab(
 
 //Custom Keybinds and Commands
 
-//1. Search highlighted text with duckduckgo in normal and visual mode
+//1. Search the meaning of highlighted text with DuckDuckGo in normal and visual mode
 //Source: ChatGPT
 glide.keymaps.set(["normal", "visual"], "~", async ({ tab_id }) => {
-  const selected = await glide.content.execute(
-    () => window.getSelection()?.toString(),
-    { tab_id },
-  );
-
-  if (!selected?.trim()) {
-    return;
-  }
-
-  const query = encodeURIComponent(selected.trim());
-
-  await glide.excmds.execute(
-    `tab_new https://duckduckgo.com/?q=${query}`
-  );
-}, {
-  description: "Search selected text with DuckDuckGo",
-});
-
-
-//2. Search highlighted text with duckduckgo with "meaning" appended in normal and visual mode
-//Source: ChatGPT
-glide.keymaps.set(["normal", "visual"], "`", async ({ tab_id }) => {
   const selected = await glide.content.execute(
     () => window.getSelection()?.toString(),
     { tab_id },
@@ -1328,6 +1306,28 @@ glide.keymaps.set(["normal", "visual"], "`", async ({ tab_id }) => {
   );
 }, {
   description: "Search selected text meaning with DuckDuckGo",
+});
+
+
+//2. Search highlighted text with DuckDuckGo in normal and visual mode
+//Source: ChatGPT
+glide.keymaps.set(["normal", "visual"], "`", async ({ tab_id }) => {
+  const selected = await glide.content.execute(
+    () => window.getSelection()?.toString(),
+    { tab_id },
+  );
+
+  if (!selected?.trim()) {
+    return;
+  }
+
+  const query = encodeURIComponent(selected.trim());
+
+  await glide.excmds.execute(
+    `tab_new https://duckduckgo.com/?q=${query}`
+  );
+}, {
+  description: "Search selected text with DuckDuckGo",
 });
 
 
