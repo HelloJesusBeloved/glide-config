@@ -518,8 +518,8 @@ bind prefix, so that key has no jump chord.
 | `yl` | Yank the current tab URL | [L2081](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2081) |
 | `<C-l>` | Focus the URL bar in Insert mode | [L2121](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2121) |
 | `n` | Open a keyword-bookmark prompt in a new tab | [L610](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L610) |
-| `` ` `` | Search selected text with DuckDuckGo | [L584](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L584) |
-| `~` | Search the *meaning* of selected text with DuckDuckGo | [L562](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L562) |
+| `` ` `` | Open the selected link in a new tab, or search the selection | (updated) |
+| `~` | Open the selected link in a new tab, or search its meaning | (updated) |
 | `2n` | Search full, first and last name sequentially in a text field | [L1840](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L1840) |
 | `1dn` | Insert the date and your name. In Excel, types into the selected cell | [L2757](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2757) |
 | `1di` | Insert `M/D/YYYY` and your initials, like `12/8/2026-TB` | [L2762](https://github.com/HelloJesusBeloved/glide-config/blob/HEAD/glide.ts#L2762) |

@@ -1287,47 +1287,69 @@ function mostRecentlyUsedTab(
 
 //Custom Keybinds and Commands
 
-//1. Search the meaning of highlighted text with DuckDuckGo in normal and visual mode
+// The link under the selection, or the selection itself when it is a URL.
+// Plain words stay null so the keys can still search.
+async function selectedOpenURL(tab_id: number): Promise<{ url: string | null; text: string }> {
+  const picked = await glide.content.execute(() => {
+    const selection = window.getSelection();
+    const text = selection?.toString() ?? "";
+    if (!selection || selection.rangeCount === 0) return { href: null as string | null, text };
+    const linkOf = (node: Node | null): HTMLAnchorElement | null => {
+      const element = node == null ? null : node.nodeType === 1 ? node as Element : node.parentElement;
+      const link = element?.closest("a[href]");
+      return link instanceof HTMLAnchorElement ? link : null;
+    };
+    const start = linkOf(selection.anchorNode);
+    const end = linkOf(selection.focusNode);
+    const link = start && start === end ? start : null;
+    const href = link && (link.protocol === "http:" || link.protocol === "https:") ? link.href : null;
+    return { href, text };
+  }, { tab_id });
+
+  const text = (picked?.text ?? "").trim();
+  if (picked?.href) return { url: picked.href, text };
+  const bare = text.replace(/^<([^>]+)>$/, "$1").replace(/^["']|["']$/g, "");
+  const explicit = /^[a-z][a-z0-9+.-]*:\/\//i.test(bare);
+  const hostish = /^(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#]|$)/i.test(bare);
+  if (/\s/.test(bare) || (!explicit && !hostish)) return { url: null, text };
+  return { url: normalizeURL(bare), text };
+}
+
+//1. Open the selection, or search its meaning. ` does the plain search.
 //Source: ChatGPT
 glide.keymaps.set(["normal", "visual"], "~", async ({ tab_id }) => {
-  const selected = await glide.content.execute(
-    () => window.getSelection()?.toString(),
-    { tab_id },
-  );
-
-  if (!selected?.trim()) {
+  const { url, text } = await selectedOpenURL(tab_id);
+  if (url) {
+    await browser.tabs.create({ url });
     return;
   }
+  if (!text) return;
 
-  const query = encodeURIComponent(selected.trim());
-
+  const query = encodeURIComponent(text);
   await glide.excmds.execute(
     `tab_new https://duckduckgo.com/?q=${query}%20meaning`
   );
 }, {
-  description: "Search selected text meaning with DuckDuckGo",
+  description: "Open the selected link, or search its meaning",
 });
 
 
-//2. Search highlighted text with DuckDuckGo in normal and visual mode
+//2. Open the selection, or search it.
 //Source: ChatGPT
 glide.keymaps.set(["normal", "visual"], "`", async ({ tab_id }) => {
-  const selected = await glide.content.execute(
-    () => window.getSelection()?.toString(),
-    { tab_id },
-  );
-
-  if (!selected?.trim()) {
+  const { url, text } = await selectedOpenURL(tab_id);
+  if (url) {
+    await browser.tabs.create({ url });
     return;
   }
+  if (!text) return;
 
-  const query = encodeURIComponent(selected.trim());
-
+  const query = encodeURIComponent(text);
   await glide.excmds.execute(
     `tab_new https://duckduckgo.com/?q=${query}`
   );
 }, {
-  description: "Search selected text with DuckDuckGo",
+  description: "Open the selected link, or search it",
 });
 
 
