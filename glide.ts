@@ -3292,16 +3292,14 @@ glide.keymaps.set("normal", "yo", async () => {
 async function sendNativeContextMenuKey(): Promise<void> {
     switch (glide.ctx.os) {
         case "win": {
+            // PowerShell plus Add-Type takes 2-3 seconds. mshta starts a
+            // VBScript SendKeys in a fraction of that and still sends a
+            // real OS key, which is what Firefox's menu listens for.
             const windowsDir = glide.env.get("WINDIR") ?? "C:\\Windows";
-            const powershell =
-                `${windowsDir}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
-
-            await glide.process.execute(powershell, [
-                "-NoLogo", "-NoProfile", "-NonInteractive", "-Sta",
-                "-WindowStyle", "Hidden", "-Command",
-                "Add-Type -AssemblyName System.Windows.Forms; " +
-                    "[System.Windows.Forms.SendKeys]::SendWait('+{F10}')",
-            ]);
+            await glide.process.execute(
+                `${windowsDir}\\System32\\mshta.exe`,
+                ["vbscript:Execute(\"CreateObject(\"\"WScript.Shell\"\").SendKeys \"\"+{F10}\"\":close\")"],
+            );
             return;
         }
 

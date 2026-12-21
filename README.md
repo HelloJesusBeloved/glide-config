@@ -453,7 +453,7 @@ Then reload from inside Glide with `:config_reload` or `<leader>c` (this config'
 | `E` | normal | Focus the second largest scrollable element | (updated) |
 | `)` | normal | Focus the next pane to the right. Wraps. j/k stay normal unless a chat or folder list is focused | (updated) |
 | `(` | normal | Focus the next pane to the left. Wraps. Same selection behavior as `)` | (updated) |
-| `z` | normal | Open the native context menu at keyboard focus (Linux) | [L2019](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2019) |
+| `z` | normal | Open the native context menu at keyboard focus | [L3344](https://github.com/HelloJesusBeloved/glide-config/blob/a803b5c/glide.ts#L3344) |
 | `j` | visual | Extend selection down one line | [L832](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L832) |
 | `k` | visual | Extend selection up one line | [L837](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L837) |
 | `b` | visual | Extend selection backward one word | [L844](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L844) |
