@@ -3292,14 +3292,18 @@ glide.keymaps.set("normal", "yo", async () => {
 async function sendNativeContextMenuKey(): Promise<void> {
     switch (glide.ctx.os) {
         case "win": {
-            // PowerShell plus Add-Type takes 2-3 seconds. mshta starts a
-            // VBScript SendKeys in a fraction of that and still sends a
-            // real OS key, which is what Firefox's menu listens for.
+            // PowerShell plus Add-Type takes 2-3 seconds. mshta starts faster
+            // but flashes the busy cursor and exits before the key lands.
+            // wscript //B has no window and SendKeys still reaches Firefox.
             const windowsDir = glide.env.get("WINDIR") ?? "C:\\Windows";
-            await glide.process.execute(
-                `${windowsDir}\\System32\\mshta.exe`,
-                ["vbscript:Execute(\"CreateObject(\"\"WScript.Shell\"\").SendKeys \"\"+{F10}\"\":close\")"],
-            );
+            const temp = glide.env.get("TEMP") ?? glide.env.get("TMP") ?? `${windowsDir}\\Temp`;
+            const script = `${temp}\\glide-context-menu.vbs`;
+            await glide.fs.write(script, 'CreateObject("WScript.Shell").SendKeys "+{F10}"\r\n');
+            await glide.process.execute(`${windowsDir}\\System32\\wscript.exe`, [
+                "//B",
+                "//nologo",
+                script,
+            ]);
             return;
         }
 
