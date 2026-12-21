@@ -4144,13 +4144,17 @@ async function jumpMove(delta: number): Promise<void> {
     }
 }
 
-//2. Add new <leader>o mapping
-glide.keymaps.set("normal", "<leader>o", () => {
+// Alt+o / Alt+i jump the tab list. Bound in insert as well as normal so
+// they work while typing. Leader is normal-mode only, which is why these
+// moved off <leader>o / <leader>i.
+safeDel("normal", "<leader>o");
+safeDel("normal", "<leader>i");
+glide.keymaps.set(["normal", "insert"], "<A-o>", () => {
     void jumpMove(-1);
 }, {
     description: "Jump back in jumplist",
 });
-glide.keymaps.set("normal", "<leader>i", () => {
+glide.keymaps.set(["normal", "insert"], "<A-i>", () => {
     void jumpMove(1);
 }, {
     description: "Jump forward in jumplist",
