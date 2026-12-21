@@ -4182,6 +4182,16 @@ glide.keymaps.set("normal", "yl", "url_yank", {
     description: "Yank current tab URL",
 });
 
+// Write the clipboard back onto itself. A remote session that does not
+// pick up a copy made before login gets a new clipboard event from this.
+glide.keymaps.set("normal", "yc", async () => {
+    const text = await navigator.clipboard.readText();
+    if (!text) glideError("Clipboard is empty.");
+    await navigator.clipboard.writeText(text);
+}, {
+    description: "Copy the clipboard onto itself",
+});
+
 //Map <leader> + p in normal mode to toggle pin tab
 //Source: Me
 safeDel("normal", "<A-p>");
