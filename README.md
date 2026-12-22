@@ -516,7 +516,7 @@ bind prefix, so that key has no jump chord.
 | `<A-o>` / `<A-i>` | Jump back / forward through visited tabs, including other windows. Also works in insert mode | (updated) |
 | `=` / `-` | Zoom in / out | [L2067](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2067) / [L2073](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2073) |
 | `yl` | Yank the current tab URL | [L2081](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2081) |
-| `yc` | Copy the clipboard onto itself, so a remote session can pick it up | (updated) |
+| `yc` | Re-copy the live system clipboard, so a remote session can pick it up | (updated) |
 | `<C-l>` | Focus the URL bar in Insert mode | [L2121](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L2121) |
 | `n` | Open a keyword-bookmark prompt in a new tab | [L610](https://github.com/HelloJesusBeloved/glide-config/blob/c3883a1/glide.ts#L610) |
 | `` ` `` | Open the selected link in a new tab, or search the selection | (updated) |

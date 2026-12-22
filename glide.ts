@@ -4184,14 +4184,67 @@ glide.keymaps.set("normal", "yl", "url_yank", {
     description: "Yank current tab URL",
 });
 
-// Write the clipboard back onto itself. A remote session that does not
-// pick up a copy made before login gets a new clipboard event from this.
-glide.keymaps.set("normal", "yc", async () => {
-    const text = await navigator.clipboard.readText();
-    if (!text) glideError("Clipboard is empty.");
-    await navigator.clipboard.writeText(text);
+// Re-copy the live clipboard. navigator.clipboard.readText() returns the
+// last text Firefox wrote, which is why yc kept restoring yesterday's test.
+// A real paste does not: Ctrl+V into an editor reads the system clipboard.
+// yc pastes into a throwaway box, then writes that text back.
+async function removeYankField(tab_id: number): Promise<void> {
+    await glide.content.execute(() => {
+        document.querySelector("textarea[data-glide-yc]")?.remove();
+        const previous = document.querySelector("[data-glide-yc-prev]");
+        if (previous instanceof HTMLElement) {
+            previous.removeAttribute("data-glide-yc-prev");
+            previous.focus();
+        }
+    }, { tab_id });
+}
+
+glide.keymaps.set("normal", "yc", async ({ tab_id }) => {
+    try {
+        await glide.content.execute(() => {
+            document.querySelector("textarea[data-glide-yc]")?.remove();
+            document.querySelector("[data-glide-yc-prev]")?.removeAttribute("data-glide-yc-prev");
+            const previous = document.activeElement;
+            if (
+                previous instanceof HTMLElement &&
+                previous !== document.body &&
+                previous !== document.documentElement
+            ) {
+                previous.setAttribute("data-glide-yc-prev", "1");
+            }
+            const field = document.createElement("textarea");
+            field.setAttribute("data-glide-yc", "1");
+            field.setAttribute("aria-hidden", "true");
+            field.style.setProperty("position", "fixed", "important");
+            field.style.setProperty("top", "0", "important");
+            field.style.setProperty("left", "0", "important");
+            field.style.setProperty("width", "1px", "important");
+            field.style.setProperty("height", "1px", "important");
+            field.style.setProperty("opacity", "0", "important");
+            field.style.setProperty("z-index", "2147483647", "important");
+            (document.body ?? document.documentElement).appendChild(field);
+            field.focus();
+        }, { tab_id });
+
+        await glide.keys.send("<C-v>", { skip_mappings: true });
+
+        let text = "";
+        for (let i = 0; i < 20; i++) {
+            text = await glide.content.execute(() => {
+                const field = document.querySelector("textarea[data-glide-yc]");
+                return field instanceof HTMLTextAreaElement ? field.value : "";
+            }, { tab_id });
+            if (text) break;
+            await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        if (!text) glideError("Clipboard is empty.");
+        await navigator.clipboard.writeText(text);
+    } finally {
+        await removeYankField(tab_id);
+        await glide.excmds.execute("mode_change normal");
+    }
 }, {
-    description: "Copy the clipboard onto itself",
+    description: "Re-copy the live system clipboard",
 });
 
 //Map <leader> + p in normal mode to toggle pin tab
